@@ -16,7 +16,7 @@ export async function paystack(path: string, body?: unknown) {
   if (!response.ok || !json.status) throw new Error('Payment service is temporarily unavailable. Please try again.');
   return json.data;
 }
-export async function settle(data: Record<string, unknown>) {
+export async function settle(data: Record<string, unknown>, checkout?: 'test' | 'live') {
   if (data.status !== 'success' || data.currency !== 'NGN') throw new Error('Payment has not been completed.');
   const database = await db();
   const orders = database.collection('orders');
@@ -24,6 +24,8 @@ export async function settle(data: Record<string, unknown>) {
     reference: data.reference
   });
   if (!order || Number(data.amount) !== Math.round(order.total * 100)) throw new Error('Payment amount does not match this order.');
+  if (checkout && Boolean(order.testCheckout) !== (checkout === 'test')) throw new Error('Invalid payment mode for this order.');
+  if (order.testCheckout && data.domain !== 'test') throw new Error('Invalid payment mode for this test order.');
   const paidAt = new Date();
   const payment = { paidAt, updatedAt: paidAt, paystackTransactionId: String(data.id) };
   if (order.status === 'payment_pending') {
@@ -41,7 +43,7 @@ export async function settle(data: Record<string, unknown>) {
     );
     return { reference: order.reference, status: 'cancelled' };
   }
-  await notifyPaid(order);
+  if (!order.testCheckout) await notifyPaid(order);
   return {
     reference: order.reference,
     status: order.status

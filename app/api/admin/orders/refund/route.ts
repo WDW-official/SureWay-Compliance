@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { paystack } from '@/lib/paystack';
-import { admin, db, failure, limit, sameOrigin } from '@/lib/server';
+import { admin, db, failure, isLocalPaystackTest, limit, sameOrigin } from '@/lib/server';
 
 const reference = z.string().regex(/^SW-[A-F0-9]{16}$/);
 const requestSchema = z.discriminatedUnion('action', [
@@ -47,6 +47,9 @@ export async function POST(request: Request) {
     const orders = (await db()).collection('orders');
     const order = await orders.findOne({ reference: input.reference });
     if (!order) return Response.json({ error: 'Order not found.' }, { status: 404 });
+    if (Boolean(order.testCheckout) !== isLocalPaystackTest()) {
+      return Response.json({ error: 'Switch to the matching checkout environment before refunding this order.' }, { status: 409 });
+    }
     if (!order.paidAt || !order.paystackTransactionId) {
       return Response.json({ error: 'Refunds require a verified Paystack payment.' }, { status: 409 });
     }

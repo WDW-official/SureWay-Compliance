@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { db, failure, hash, equal, requireLive, limit, sameOrigin } from '@/lib/server';
+import { db, failure, hash, equal, requireCheckout, limit, sameOrigin } from '@/lib/server';
 import { paystack } from '@/lib/paystack';
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    requireLive();
+    const checkout = requireCheckout();
     await limit(request, 'payment', 8);
     const {
       reference,
@@ -14,7 +14,8 @@ export async function POST(request: Request) {
     const order = await (await db()).collection('orders').findOne({
       reference
     });
-    if (!order || !equal(hash(accessToken), order.accessTokenHash) || order.status !== 'payment_pending') throw new Error('Invalid payment request');
+    if (!order || !equal(hash(accessToken), order.accessTokenHash) || order.status !== 'payment_pending' ||
+        Boolean(order.testCheckout) !== (checkout === 'test')) throw new Error('Invalid payment request');
     const data = await paystack('/transaction/initialize', {
       email: order.email,
       amount: Math.round(order.total * 100),

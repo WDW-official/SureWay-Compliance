@@ -8,7 +8,7 @@ import { refundPausesFulfillment } from '@/lib/refunds';
 export async function GET() {
   try {
     await admin();
-    const orders = await (await db()).collection('orders').find({}, {
+    const orders = await (await db()).collection('orders').find({ reference: { $type: 'string' } }, {
       projection: {
         accessTokenHash: 0,
         consent: 0
@@ -98,7 +98,7 @@ export async function PATCH(request: Request) {
       }
     } as never);
     if (!result.matchedCount) return NextResponse.json({ error: 'This order changed. Refresh and try again.' }, { status: 409 });
-    await queue(`status-${reference}-${status}-${documents.length}`, order.channel === 'whatsapp' ? '' : order.email, `SureWay: ${statusLabels[status]} · ${reference}`, `Hello ${order.name},\n\nYour order ${reference} is now: ${statusLabels[status]}.\n${status === 'ready_for_collection' ? 'Our team will contact you with the collection location.' : ''}\nTrack your order at ${process.env.APP_URL}.`, order.channel === 'email' ? undefined : order.phone, documents);
+    if (!order.testCheckout) await queue(`status-${reference}-${status}-${documents.length}`, order.channel === 'whatsapp' ? '' : order.email, `SureWay: ${statusLabels[status]} · ${reference}`, `Hello ${order.name},\n\nYour order ${reference} is now: ${statusLabels[status]}.\n${status === 'ready_for_collection' ? 'Our team will contact you with the collection location.' : ''}\nTrack your order at ${process.env.APP_URL}.`, order.channel === 'email' ? undefined : order.phone, documents);
     return NextResponse.json({
       ok: true
     });

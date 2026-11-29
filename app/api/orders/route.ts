@@ -2,12 +2,12 @@ import { NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
 import { orderSchema } from '@/lib/validation';
 import { calculatePricing } from '@/lib/catalog';
-import { db, requireLive, failure, randomToken, hash, sameOrigin, limit, indexes } from '@/lib/server';
+import { db, requireCheckout, failure, randomToken, hash, sameOrigin, limit, indexes } from '@/lib/server';
 import { resolveUpload } from '@/lib/files';
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    requireLive();
+    const checkout = requireCheckout();
     await limit(request, 'orders', 8);
     const parsed = orderSchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({
@@ -38,8 +38,7 @@ export async function POST(request: Request) {
       pricing,
       total: pricing.total,
       status: 'payment_pending',
-      submissionState: 'pending',
-      submissionAttempts: 0,
+      ...(checkout === 'test' ? { testCheckout: true } : { submissionState: 'pending', submissionAttempts: 0 }),
       documents: [],
       createdAt: new Date(),
       updatedAt: new Date()

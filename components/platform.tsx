@@ -76,6 +76,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     [panel, setPanel] = useState<Panel>(null),
     [step, setStep] = useState(1),
     [demo, setDemo] = useState(true),
+    [testCheckout, setTestCheckout] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [success, setSuccess] = useState('');
@@ -109,6 +110,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
       ? { kind: insuranceKind, vehicleValue: Number(vehicleValue) } : undefined;
   const hasDocuments = selected.length > 0;
   const needsDelivery = hasDocuments && delivery === 'delivery';
+  const previewCheckout = demo && !testCheckout;
   const totals = calculatePricing(selected, delivery, vehicle, insurance);
   const { permits, kinds: requiredUploadKinds } = requiredPermitUploads(selected, requests);
   const uploadRequirement = requiredUploadKinds.length === 1
@@ -117,7 +119,10 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const hasRequiredUpload = files.some(file => requiredUploadKinds.some(kind => kind === file.documentType));
   useEffect(() => {
     fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
-      if (c) setDemo(c.demo);
+      if (c) {
+        setDemo(c.demo);
+        setTestCheckout(c.testCheckout === true);
+      }
     }).catch(() => {});
     try {
       const saved = JSON.parse(localStorage.getItem('sureway-cart') || 'null');
@@ -272,7 +277,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     setError('');
     setBusy(true);
     try {
-      if (demo) {
+      if (previewCheckout) {
         const reference = 'SW-DEMO-' + Date.now().toString(36).toUpperCase();
         const order = {
           reference,
@@ -405,7 +410,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     const reference = String(data.get('reference')).trim(),
       email = String(data.get('email')).trim();
     try {
-      if (demo) {
+      if (previewCheckout || reference.toUpperCase().startsWith('SW-DEMO-')) {
         const orders = JSON.parse(localStorage.getItem('sureway-demo-orders') || '[]');
         const order = orders.find((o: {
           reference: string;
@@ -681,7 +686,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  <footer><div className="container footer-main"><div><BrandLogo footer /><p>A little less paperwork.<br />A little more peace of mind.</p></div><div className="footer-links"><a href="#services">Our services</a><a href="#how-it-works">How it works</a><button onClick={() => open('fleet')}>For organizations</button></div><div className="footer-links"><button onClick={() => open('track')}>Track your order</button><button onClick={() => open('support')}>Get support</button>{serviceDocumentLinks}<span><MapPin size={13} /> Lagos, Nigeria</span></div></div><div className="container footer-bottom"><span>© {new Date().getFullYear()} SureWay Compliance. All rights reserved.</span><span>Made for the road ahead. <ArrowUpRight size={12} /></span></div></footer>
  <button className="chat-button" onClick={() => open('support')} aria-label="Get help"><MessageCircle size={24} /><span className="chat-notification" /></button>
  {toast && <div className="toast" role="status"><CircleHelp size={18} />{toast}<button onClick={() => setToast('')} aria-label="Dismiss"><X size={16} /></button></div>}
- {demo && <div className="preview-badge"><span className="status-dot" /> Preview mode <span>·</span> No live payments</div>}
+ {demo && <div className="preview-badge"><span className="status-dot" /> {testCheckout ? 'Paystack test mode' : 'Preview mode'} <span>·</span> No live payments</div>}
  {menu && <div className="modal-backdrop mobile-menu-backdrop" onClick={() => setMenu(false)}><div className="mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation" onClick={e => e.stopPropagation()}><div className="modal-top"><BrandLogo /><button ref={closeRef} onClick={() => setMenu(false)} aria-label="Close menu"><X /></button></div><h3>Vehicle documents</h3><div className="mobile-menu-feature"><button onClick={() => {
             setCategory('Essentials');
             scrollServices();
@@ -795,13 +800,14 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
    {hasDocuments && <>{needsDelivery ? customer.address : 'We’ll confirm the collection point when your documents are ready.'}<br /></>}
    Soft copies via {customer.channel === 'both' ? 'email & WhatsApp' : customer.channel} · {files.length} file{files.length === 1 ? '' : 's'} attached
   </span></div>
-  <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{demo ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
-  {demo && <div className="demo-notice">This is a preview. Your details stay in this browser and no payment will be taken. Fees are illustrative until confirmed by SureWay.</div>}
+  <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{testCheckout ? 'I confirm my details are correct and agree to save this test order in SureWay.' : previewCheckout ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
+  {testCheckout && <div className="demo-notice">Paystack test checkout. Use test details only. This order appears in admin without sending notifications or creating a Drive archive.</div>}
+  {previewCheckout && <div className="demo-notice">This is a preview. Your details stay in this browser and no payment will be taken. Fees are illustrative until confirmed by SureWay.</div>}
   <div className="modal-actions">
    <button className="back-button" onClick={() => { setError(''); setStep(2); }} disabled={busy}><ChevronLeft size={16} /> Back</button>
-   <button className="button" onClick={pay} disabled={!consent || busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <LockKeyhole size={15} />} {demo ? 'Create preview order' : `Pay ${money(totals.total, true)}`}<ArrowRight size={16} /></button>
+   <button className="button" onClick={pay} disabled={!consent || busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <LockKeyhole size={15} />} {testCheckout ? `Test payment of ${money(totals.total, true)}` : previewCheckout ? 'Create preview order' : `Pay ${money(totals.total, true)}`}<ArrowRight size={16} /></button>
   </div>
-  {!demo && <p className="modal-footnote">You’ll be redirected to Paystack to complete your payment securely.</p>}
+  {!previewCheckout && <p className="modal-footnote">You’ll be redirected to Paystack to complete your payment securely.</p>}
  </div>}
 
  </> : panel === 'track' ? <><h2 id="modal-title" className="modal-heading">
@@ -819,7 +825,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   {Array.isArray(trackResult.documents) && trackResult.documents.map((doc: {
               name: string;
               url: string;
-            }, i: number) => <a key={i} className="document-download" href={doc.url} target="_blank" rel="noreferrer"><Download size={16} />{doc.name}</a>)}</div>}{demo && <p className="modal-footnote">Preview orders are available only in the browser where they were created.</p>}</> : <><h2 id="modal-title" className="modal-heading">
+            }, i: number) => <a key={i} className="document-download" href={doc.url} target="_blank" rel="noreferrer"><Download size={16} />{doc.name}</a>)}</div>}{String(trackResult?.reference).startsWith('SW-DEMO-') && <p className="modal-footnote">Preview orders are available only in the browser where they were created.</p>}</> : <><h2 id="modal-title" className="modal-heading">
   <span className="modal-feature-icon" aria-hidden="true">{panel === 'fleet' ? <Building2 size={26} /> : panel === 'registration' ? <CarFront size={26} /> : <MessageCircle size={26} />}</span>
   {panel === 'fleet' ? 'Let’s keep your fleet moving.' : panel === 'registration' ? 'New vehicle. Fresh start.' : 'A real person. Ready to help.'}
  </h2><p className="modal-description">{panel === 'fleet' ? 'Tell us a little about your organization. Our team will follow up to discuss your requirements and arrange the service.' : panel === 'registration' ? 'Share your details and tell us about your vehicle. We’ll get in touch with the requirements and a clear quote.' : 'Send us your question and our team will get back to you.'}</p><form onSubmit={enquiry} className="enquiry-form"><div className="form-grid"><label>Your name<input required name="name" autoComplete="name" minLength={2} maxLength={100} placeholder="Full name" /></label><label>{panel === 'fleet' ? 'Work email' : 'Email address'}<input required name="email" type="email" autoComplete="email" placeholder="you@example.com" /></label><label>Phone / WhatsApp<input required name="phone" type="tel" pattern="[+0-9 ]{10,20}" placeholder="+234 800 000 0000" /></label>{panel === 'fleet' && <><label>Organization<input required name="company" maxLength={150} placeholder="e.g. Unilever" /></label><label className="full-label">Number of vehicles<input required name="fleetSize" type="number" min="1" max="100000" placeholder="e.g. 25" /></label></>}</div>{panel === 'fleet' && <fieldset className="document-checkboxes"><legend>Which documents do you typically need?</legend>{services.map(s => <label key={s.id}><input name="documents" type="checkbox" value={s.name} />{s.name}</label>)}</fieldset>}<label className="full-label">{panel === 'registration' ? 'Tell us about your vehicle' : panel === 'support' ? 'How can we help?' : 'Anything else we should know?'}<textarea name="message" required={panel !== 'fleet'} minLength={panel !== 'fleet' ? 5 : 0} maxLength={3000} placeholder={panel === 'registration' ? 'Make, model, year, imported or locally purchased, and any documents you already have…' : panel === 'support' ? 'Your question or order reference…' : 'Your requirements, locations, or preferred time to call…'} /></label><label className="checkbox-label"><input name="consent" type="checkbox" required /><span>I agree to SureWay storing these details in Google Drive and contacting me about this request by email and WhatsApp.</span></label>{demo && <div className="demo-notice">Preview mode: this enquiry is saved in your browser and is not sent to the team.</div>}<button className="button full-width" disabled={busy}>{busy ? <LoaderCircle size={18} className="spin" /> : null}{demo ? 'Preview enquiry' : panel === 'registration' ? 'Request my registration quote' : 'Send to the SureWay team'}<ArrowRight size={17} /></button></form></>}

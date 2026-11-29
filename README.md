@@ -77,6 +77,8 @@ The endpoint acknowledges signed events. Incoming replies and delivery statuses 
 
 ## Validation
 
+For localhost development, set `LOCAL_PAYSTACK_TEST=true` with a Paystack test key, configured MongoDB and confirmed pricing. This saves marked test orders in admin and opens hosted Paystack test checkout. Test orders skip the Drive archive and all order notifications. Use synthetic details. Production builds use the normal checkout readiness checks.
+
 ```sh
 npm run typecheck
 npm test

@@ -17,7 +17,9 @@ export async function db() {
   indexReady ??= Promise.all([database.collection('orders').createIndex({
     reference: 1
   }, {
-    unique: true
+    name: 'unique_order_reference',
+    unique: true,
+    partialFilterExpression: { reference: { $type: 'string' } }
   }), database.collection('rate_limits').createIndex({
     expiresAt: 1
   }, {
@@ -34,6 +36,17 @@ export async function db() {
   return database;
 }
 export const isLive = () => !!(process.env.GOOGLE_DRIVE_CLIENT_ID && process.env.GOOGLE_DRIVE_CLIENT_SECRET && process.env.GOOGLE_DRIVE_REFRESH_TOKEN && process.env.GOOGLE_DRIVE_FOLDER_ID && process.env.MONGODB_URI && process.env.PAYSTACK_SECRET_KEY && process.env.APP_URL && process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET && (process.env.ADMIN_SESSION_SECRET?.length || 0) >= 32 && (process.env.ADMIN_PASSWORD?.length || 0) >= 16 && process.env.RESEND_API_KEY && process.env.EMAIL_FROM && process.env.TEAM_EMAIL && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TEMPLATE_NAME && process.env.PRICING_CONFIRMED === 'true');
+export function isLocalPaystackTest() {
+  if (process.env.NODE_ENV !== 'development' || process.env.LOCAL_PAYSTACK_TEST !== 'true' ||
+      !process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_test_') ||
+      !process.env.MONGODB_URI || process.env.PRICING_CONFIRMED !== 'true') return false;
+  try {
+    const origin = new URL(process.env.APP_URL ?? '');
+    return origin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(origin.hostname);
+  } catch {
+    return false;
+  }
+}
 export const randomToken = () => randomBytes(24).toString('hex');
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export function equal(a: string, b: string) {
@@ -101,8 +114,10 @@ export function failure(e: unknown) {
     status: text === 'Unauthorized' ? 401 : /Too many/.test(text) ? 429 : /setup|configured/.test(text) ? 503 : 400
   });
 }
-export function requireLive() {
+export function requireCheckout() {
+  if (isLocalPaystackTest()) return 'test';
   if (!isLive()) throw new Error('Live ordering is not configured yet. Please use preview mode.');
+  return 'live';
 }
 export async function indexes() {
   await db();
