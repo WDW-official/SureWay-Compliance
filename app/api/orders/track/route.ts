@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, failure, limit, sameOrigin } from '@/lib/server';
-import { download, type StoredFile } from '@/lib/files';
+import { download } from '@/lib/files';
+import { releasedDocuments } from '@/lib/document-release';
 import { cancellationDeadline } from '@/lib/cancellation';
 export async function POST(request: Request) {
   try {
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
         history: order.history
       }),
       refundStatus: order.refund?.status ?? (order.status === 'cancelled' && order.paidAt ? 'review' : null),
-      documents: (order.documents as StoredFile[]).map(download)
+      documents: releasedDocuments(order.documents, order.email).map(download)
     }, {
       headers: {
         'Cache-Control': 'no-store'

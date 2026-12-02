@@ -1,0 +1,1738 @@
+{
+  "version": "1.0.0",
+  "asOf": "2026-11-30",
+  "schemaDialect": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Existing entries reference current contracts. Proposed entries have no deployed endpoint in the audited source.",
+  "conventions": {
+    "endpointInput": "Route placeholder fields are path parameters. Additional GET fields are query parameters. POST fields are body fields except path placeholders.",
+    "writeHeaders": [
+      "Idempotency-Key"
+    ],
+    "publicTarget": "Only public_config currently has public agent exposure. Future public catalogue routing uses separately granted catalogue scope."
+  },
+  "tools": [
+    {
+      "name": "public_config",
+      "status": "existing",
+      "description": "Read readiness flags only. No provider health assurance.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/config"
+      },
+      "classification": "read-only",
+      "authentication": "Public",
+      "agentExposure": "public",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "customer_order_track",
+      "status": "existing",
+      "description": "Customer browser endpoint returns plate and signed downloads. Use a redacted gateway instead.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/orders/track"
+      },
+      "classification": "read-only",
+      "authentication": "Same-origin request with matching reference and email",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "admin_order_list",
+      "status": "existing",
+      "description": "Broad staff data and signed links. Excluded from agent access.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/admin/orders"
+      },
+      "classification": "read-only",
+      "authentication": "Shared admin cookie",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "admin_enquiry_list",
+      "status": "existing",
+      "description": "Contains contact and enquiry data. Excluded from agent access.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/admin/enquiries"
+      },
+      "classification": "read-only",
+      "authentication": "Shared admin cookie",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "customer_payment_initialize",
+      "status": "existing",
+      "description": "Hosted payment initialization. Excluded from agent access.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/payments/initialize"
+      },
+      "classification": "financial-write",
+      "authentication": "Same-origin and order access token",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "payment_verify_and_settle",
+      "status": "existing",
+      "description": "Can settle and trigger updates despite GET. Excluded from agent access.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/payments/verify"
+      },
+      "classification": "financial-write",
+      "authentication": "Checkout mode and reference",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "admin_refund",
+      "status": "existing",
+      "description": "Submits or refreshes refund. Excluded from agent access.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/admin/orders/refund"
+      },
+      "classification": "financial-write",
+      "authentication": "Same-origin and shared admin cookie",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "notification_worker",
+      "status": "existing",
+      "description": "May archive or send. Excluded from agents.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/jobs/notifications"
+      },
+      "classification": "operational-write",
+      "authentication": "Scheduler bearer",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "meta_event_ingress",
+      "status": "existing",
+      "description": "Authenticates and acknowledges; does not consume conversations.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/whatsapp/webhook"
+      },
+      "classification": "provider-ingress",
+      "authentication": "Raw-body signature",
+      "agentExposure": "not-approved",
+      "contract": "04-openapi-existing.yaml"
+    },
+    {
+      "name": "list_catalogue",
+      "status": "proposed",
+      "description": "List active retail service names and base pricing.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/catalogue"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vehicleType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [
+          "vehicleType"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "name": {
+                  "type": "string"
+                },
+                "feeKobo": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "serviceChargeKobo": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "currency": {
+                  "type": "string",
+                  "enum": [
+                    "NGN"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "feeKobo",
+                "serviceChargeKobo",
+                "currency"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "catalogue:read"
+        ]
+      },
+      "recordAccess": "Public-policy projection only, no customer data.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Validate supported vehicle types; enforce page limit and catalog publication.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_document_requirements",
+      "status": "proposed",
+      "description": "Describe evidence rules for a vehicle and requested service.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/document-requirements"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "vehicleType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "requestKind": {
+            "type": "string",
+            "enum": [
+              "new",
+              "renewal"
+            ]
+          }
+        },
+        "required": [
+          "serviceId",
+          "vehicleType"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "serviceId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "requiredEvidence": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "sameVehicleConfirmation": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "serviceId",
+          "requiredEvidence",
+          "sameVehicleConfirmation"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "catalogue:read"
+        ]
+      },
+      "recordAccess": "Public-policy projection only.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Validate service eligibility, require request kind when relevant and return approved rules.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_order_summary",
+      "status": "proposed",
+      "description": "Read order status without contact or file details.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/orders/{reference}"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "vehicleType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "delivery": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "collection"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "reference",
+          "status",
+          "vehicleType",
+          "delivery",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "orders:read"
+        ]
+      },
+      "recordAccess": "Verified owner, authorized corporate contact or assigned operations role.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Validate reference syntax, principal ownership and tenant before reading.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_document_status",
+      "status": "proposed",
+      "description": "Read only approved document metadata and release state.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/orders/{reference}/documents"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "documentId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "serviceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "state": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "expiresAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "documentId",
+                "serviceId",
+                "state",
+                "expiresAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "documents:status:read"
+        ]
+      },
+      "recordAccess": "Owning customer or permitted tenant document role. No filenames of unrelated files or download URLs.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Verify order and document membership, apply release-aware state projection.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_customer_summary",
+      "status": "proposed",
+      "description": "Read a verified record and masked channels.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/customers/{customerId}"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "customerId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "customerId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "maskedEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "maskedPhone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "verified": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "customerId",
+          "displayName",
+          "maskedEmail",
+          "maskedPhone",
+          "verified"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "customers:read"
+        ]
+      },
+      "recordAccess": "Verified self identity or scoped tenant role.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Validate opaque ID and verify customer-tenancy relation and visibility.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_payment_summary",
+      "status": "proposed",
+      "description": "Read existing settlement and refund facts without triggering provider verification.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/orders/{reference}/payment-summary"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN"
+            ]
+          },
+          "orderAmountKobo": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "paymentStatus": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "refundStatus": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "refundAmountKobo": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          }
+        },
+        "required": [
+          "reference",
+          "currency",
+          "orderAmountKobo",
+          "paymentStatus",
+          "paidAt",
+          "refundStatus",
+          "refundAmountKobo"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "payments:summary:read"
+        ]
+      },
+      "recordAccess": "Verified owner or approved financial read role for this tenant.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Read from a stored projection, validate amount units, omit provider credentials and account numbers.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_enquiry_summary",
+      "status": "proposed",
+      "description": "Read a scoped enquiry state and assigned team.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/enquiries/{enquiryId}"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "enquiryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "enquiryId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "enquiryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "stage": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "assignedTeam": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "enquiryId",
+          "kind",
+          "stage",
+          "assignedTeam",
+          "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "enquiries:read"
+        ]
+      },
+      "recordAccess": "Verified enquiry participant or staff assigned to the case.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Require membership. No raw contact details, external threads or message transcript in output.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_corporate_configuration",
+      "status": "proposed",
+      "description": "Read corporate entitlements and billing settings.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/corporate/configuration"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "enabledServiceIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            }
+          },
+          "billingMode": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "currency": {
+            "type": "string",
+            "enum": [
+              "NGN"
+            ]
+          }
+        },
+        "required": [
+          "tenantId",
+          "enabledServiceIds",
+          "billingMode",
+          "currency"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "corporate:read"
+        ]
+      },
+      "recordAccess": "Authorized corporate contact or assigned staff. Tenant derived from principal.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Read approved configuration only. No data-store identifiers or OAuth secrets.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_vehicle_summary",
+      "status": "proposed",
+      "description": "Read a tenant-linked vehicle snapshot.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/vehicles/{vehicleId}"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "vehicleId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "vehicleType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "maskedPlate": {
+            "type": "string"
+          },
+          "active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "vehicleType",
+          "maskedPlate",
+          "active"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "vehicles:read"
+        ]
+      },
+      "recordAccess": "Verified vehicle owner/authorized fleet contact/assigned staff.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Validate opaque ID, active authorization, tenant and registered linkage.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "list_renewals",
+      "status": "proposed",
+      "description": "Read upcoming expiry dates already approved on record.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/renewals"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "before": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [
+          "before"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "vehicleId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "serviceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "dueAt": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "state": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "vehicleId",
+                "serviceId",
+                "dueAt",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "renewals:read"
+        ]
+      },
+      "recordAccess": "Verified owner or fleet role within tenant.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Apply approved dates only, check date horizon and pagination before query.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "list_invoices",
+      "status": "proposed",
+      "description": "Read invoice totals and balance summaries.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/invoices"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 25
+          }
+        },
+        "required": [],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "invoiceId": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 120
+                },
+                "currency": {
+                  "type": "string",
+                  "enum": [
+                    "NGN"
+                  ]
+                },
+                "totalKobo": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "balanceKobo": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "state": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                }
+              },
+              "required": [
+                "invoiceId",
+                "currency",
+                "totalKobo",
+                "balanceKobo",
+                "state"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "invoices:summary:read"
+        ]
+      },
+      "recordAccess": "Tenant-authorized billing reader.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Scope to tenant and role; disallow unrestricted finance exports.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_approval_summary",
+      "status": "proposed",
+      "description": "Read status of a requested approval.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/approvals/{approvalId}"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "approvalId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "approvalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "kind": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "approvalId",
+          "kind",
+          "state",
+          "expiresAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "approvals:read"
+        ]
+      },
+      "recordAccess": "Requester, assigned approver or explicitly approved auditors in tenant.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Validate actor visibility and redact approver notes.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "get_vendor_summary",
+      "status": "proposed",
+      "description": "Read the status of an assigned vendor record.",
+      "endpoint": {
+        "method": "GET",
+        "path": "/api/agent/v1/vendors/{vendorId}"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          }
+        },
+        "required": [
+          "vendorId"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "vendorId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          }
+        },
+        "required": [
+          "vendorId",
+          "displayName",
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "vendors:summary:read"
+        ]
+      },
+      "recordAccess": "Procurement read role scoped to tenant/vendor relationship.",
+      "classification": "read-only",
+      "humanApproval": "No per-read approval once access is granted. Sensitive scopes require prior explicit provisioning.",
+      "validation": "Omit beneficiary data, credentials and unrelated contracts.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "No mutation. Retry authorization and redact each read. Correlate repeated requests by request ID."
+    },
+    {
+      "name": "create_invoice_draft",
+      "status": "proposed",
+      "description": "Draft an invoice from existing approved order lines.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/agent/v1/invoice-drafts"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "orderReference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "orderReference",
+          "expectedVersion"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_review"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "invoices:draft:write"
+        ]
+      },
+      "recordAccess": "Assigned billing-draft role for an order in the tenant.",
+      "classification": "controlled-write",
+      "humanApproval": "Human approves before invoice issuance or sending. No payment action.",
+      "validation": "Use server-authoritative line items and currency. Reject stale order version.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "Require Idempotency-Key header. Atomically bind it to tenant, actor, operation and normalized payload. Return original result on identical replay and reject a conflicting payload. Apply version checks for record changes."
+    },
+    {
+      "name": "request_approval",
+      "status": "proposed",
+      "description": "Create a review request for a bounded operational proposal.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/agent/v1/approval-requests"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "proposalId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "proposalId",
+          "reason",
+          "expectedVersion"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_review"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "approvals:request:write"
+        ]
+      },
+      "recordAccess": "Proposer role authorized on the referenced proposal and tenant.",
+      "classification": "controlled-write",
+      "humanApproval": "An authorized human decides the request. Agent cannot approve or execute it.",
+      "validation": "Bind review to exact target, change and version. Do not accept approver identity from caller.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "Require Idempotency-Key header. Atomically bind it to tenant, actor, operation and normalized payload. Return original result on identical replay and reject a conflicting payload. Apply version checks for record changes."
+    },
+    {
+      "name": "report_exception",
+      "status": "proposed",
+      "description": "Log an operational exception for staff triage.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/agent/v1/exceptions"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "targetId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "category": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "summary": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "targetId",
+          "category",
+          "summary"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_review"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "exceptions:report:write"
+        ]
+      },
+      "recordAccess": "Assigned operational scope to the target record.",
+      "classification": "controlled-write",
+      "humanApproval": "Staff triage the report before any operational change.",
+      "validation": "Validate category and sanitize summary. No outbound sends.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "Require Idempotency-Key header. Atomically bind it to tenant, actor, operation and normalized payload. Return original result on identical replay and reject a conflicting payload. Apply version checks for record changes."
+    },
+    {
+      "name": "propose_enquiry_update",
+      "status": "proposed",
+      "description": "Propose assignment or a status update for staff review.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/agent/v1/enquiries/{enquiryId}/proposals"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "enquiryId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "contacted",
+              "resolved"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "enquiryId",
+          "status",
+          "reason",
+          "expectedVersion"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_review"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "enquiries:propose:write"
+        ]
+      },
+      "recordAccess": "Agent assigned to this enquiry and tenant.",
+      "classification": "controlled-write",
+      "humanApproval": "A human accepts the proposed transition through a separate endpoint.",
+      "validation": "Validate permitted transition and current case version.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "Require Idempotency-Key header. Atomically bind it to tenant, actor, operation and normalized payload. Return original result on identical replay and reject a conflicting payload. Apply version checks for record changes."
+    },
+    {
+      "name": "propose_order_update",
+      "status": "proposed",
+      "description": "Propose a non-financial operational update.",
+      "endpoint": {
+        "method": "POST",
+        "path": "/api/agent/v1/orders/{reference}/proposals"
+      },
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "reference": {
+            "type": "string",
+            "pattern": "^SW-[A-F0-9]{16}$"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "processing",
+              "ready_for_collection",
+              "out_for_delivery"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "reference",
+          "status",
+          "reason",
+          "expectedVersion"
+        ],
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_review"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "requestId",
+          "status",
+          "createdAt"
+        ],
+        "additionalProperties": false
+      },
+      "authentication": {
+        "scheme": "short-lived agent bearer token with audience and scopes",
+        "scope": [
+          "orders:propose:write"
+        ]
+      },
+      "recordAccess": "Assigned operations role with tenant membership and access to this order.",
+      "classification": "controlled-write",
+      "humanApproval": "A named operations approver must accept the exact change.",
+      "validation": "Check current order, shipment eligibility and state version. No document release, payment or refund changes.",
+      "errorHandling": {
+        "400": "Invalid input",
+        "401": "Invalid or expired principal",
+        "403": "Scope or approval denied",
+        "404": "Resource absent or hidden by scope",
+        "409": "State, version or idempotency conflict",
+        "429": "Rate limit",
+        "503": "Temporarily unavailable"
+      },
+      "auditLogging": "Log principal, tenant, tool, redacted record identifier, decision, request ID, outcome and timestamps.",
+      "duplicateActionPrevention": "Require Idempotency-Key header. Atomically bind it to tenant, actor, operation and normalized payload. Return original result on identical replay and reject a conflicting payload. Apply version checks for record changes."
+    },
+    {
+      "name": "whatsapp_194_inbox",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "Incoming message processing, staff ownership and business coexistence verification required."
+    },
+    {
+      "name": "whatsapp_192_voice",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "No direct WhatsApp Calling, ElevenLabs or call transfer runtime in this repository."
+    },
+    {
+      "name": "gmail_threads",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "No Gmail connector or case-thread records."
+    },
+    {
+      "name": "dropbox_files",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "No Dropbox connector or tenant authorization."
+    },
+    {
+      "name": "client_repository_access",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "No per-client connection model and no verified authorization for isolated Unilever storage."
+    },
+    {
+      "name": "agent_execute_payments",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "Prohibited agent capability; route customer checkout separately."
+    },
+    {
+      "name": "agent_refund_or_pay_vendor",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "Prohibited agent capability; named finance personnel only."
+    },
+    {
+      "name": "agent_change_beneficiary",
+      "status": "unavailable",
+      "endpoint": null,
+      "reason": "Prohibited agent capability; keep entirely outside tool registry execution."
+    }
+  ]
+}

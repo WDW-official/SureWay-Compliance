@@ -1,6 +1,8 @@
+import { requireStaff } from '@/lib/staff';
 import { z } from 'zod';
 import { paystack } from '@/lib/paystack';
-import { admin, db, failure, isLocalPaystackTest, limit, sameOrigin } from '@/lib/server';
+import { retailOrders } from '@/lib/admin-orders';
+import { db, failure, isLocalPaystackTest, limit, sameOrigin } from '@/lib/server';
 
 const reference = z.string().regex(/^SW-[A-F0-9]{16}$/);
 const requestSchema = z.discriminatedUnion('action', [
@@ -37,7 +39,7 @@ function matchesRefund(refund: ProviderRefund, transactionId: string, amountKobo
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    await admin();
+    const staff = await requireStaff('refunds');
     await limit(request, 'admin-refund', 12);
     if (!process.env.PAYSTACK_SECRET_KEY) return Response.json({ error: 'Paystack is not configured.' }, { status: 503 });
     const parsed = requestSchema.safeParse(await request.json());
@@ -45,7 +47,7 @@ export async function POST(request: Request) {
 
     const input = parsed.data;
     const orders = (await db()).collection('orders');
-    const order = await orders.findOne({ reference: input.reference });
+    const order = await orders.findOne({ ...retailOrders, reference: input.reference });
     if (!order) return Response.json({ error: 'Order not found.' }, { status: 404 });
     if (Boolean(order.testCheckout) !== isLocalPaystackTest()) {
       return Response.json({ error: 'Switch to the matching checkout environment before refunding this order.' }, { status: 409 });
@@ -63,7 +65,8 @@ export async function POST(request: Request) {
         status: 'submitting',
         amountKobo: input.amountKobo,
         reason: input.reason,
-        requestedAt: new Date()
+        requestedAt: new Date(),
+        requestedBy: staff.id
       };
       const claimed = await orders.updateOne(
         { _id: order._id, status: order.status, refund: null },

@@ -1,13 +1,15 @@
+import { requireStaff } from '@/lib/staff';
 import { NextResponse } from 'next/server';
 import { ObjectId } from 'mongodb';
-import { admin, db, failure, sameOrigin } from '@/lib/server';
+import { db, failure, sameOrigin } from '@/lib/server';
 export async function GET() {
   try {
-    await admin();
+    const staff = await requireStaff();
+    if (!staff.permissions.includes('enquiries') && !staff.permissions.includes('notifications')) throw new Error('Forbidden');
     const database = await db();
-    const [enquiries, notifications] = await Promise.all([database.collection('enquiries').find().sort({
+    const [enquiries, notifications] = await Promise.all([staff.permissions.includes('enquiries') ? database.collection('enquiries').find(staff.role === 'operations' ? { kind: { $ne: 'fleet' } } : {}).sort({
       createdAt: -1
-    }).limit(200).toArray(), database.collection('notification_jobs').find({
+    }).limit(200).toArray() : [], staff.permissions.includes('notifications') ? database.collection('notification_jobs').find({
       status: {
         $ne: 'sent'
       }
@@ -19,7 +21,7 @@ export async function GET() {
         lastError: 1,
         attempts: 1
       }
-    }).limit(100).toArray()]);
+    }).limit(100).toArray() : []]);
     return NextResponse.json({
       enquiries,
       notifications
@@ -35,18 +37,20 @@ export async function GET() {
 export async function PATCH(request: Request) {
   try {
     sameOrigin(request);
-    await admin();
+    const staff = await requireStaff('enquiries');
     const {
       id,
       status
     } = await request.json();
     if (!ObjectId.isValid(id) || !['new', 'contacted', 'resolved'].includes(status)) throw new Error('Invalid enquiry update');
     await (await db()).collection('enquiries').updateOne({
-      _id: new ObjectId(id)
+      _id: new ObjectId(id),
+      ...(staff.role === 'operations' && { kind: { $ne: 'fleet' } })
     }, {
       $set: {
         status,
-        updatedAt: new Date()
+        updatedAt: new Date(),
+        updatedBy: staff.id
       }
     });
     return NextResponse.json({

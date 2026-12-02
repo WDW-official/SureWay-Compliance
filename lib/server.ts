@@ -1,7 +1,6 @@
 import 'server-only';
 import { MongoClient } from 'mongodb';
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
-import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 let client: Promise<MongoClient> | undefined;
 let indexReady: Promise<unknown> | undefined;
@@ -70,14 +69,6 @@ export function unsign(value: string): Record<string, unknown> {
   if (data.exp < Date.now()) throw new Error('Expired session');
   return data;
 }
-export async function admin() {
-  try {
-    const cookie = (await cookies()).get('sureway-admin')?.value;
-    if (!cookie || unsign(cookie).role !== 'admin') throw new Error('Unauthorized');
-  } catch {
-    throw new Error('Unauthorized');
-  }
-}
 export function sameOrigin(request: Request) {
   const origin = request.headers.get('origin');
   if (!origin || origin !== new URL(process.env.APP_URL || request.url).origin) throw new Error('Request origin is not allowed.');
@@ -107,11 +98,11 @@ export async function limit(request: Request, key: string, max = 15) {
 }
 export function failure(e: unknown) {
   const text = e instanceof Error ? e.message : 'Request failed';
-  const known = /Unauthorized|configured|setup|Unknown|valid|allowed|Too many|missing|matching|not found|Payment|upload|file|Files|documents|transition|paid|limit|Lagos|Select|confirm/i.test(text);
+  const known = /Unauthorized|Forbidden|configured|setup|Unknown|valid|allowed|Too many|missing|matching|not found|Payment|upload|file|Files|documents|transition|paid|limit|Lagos|Select|confirm/i.test(text);
   return NextResponse.json({
     error: known ? text : 'We couldn’t complete this request. Please try again.'
   }, {
-    status: text === 'Unauthorized' ? 401 : /Too many/.test(text) ? 429 : /setup|configured/.test(text) ? 503 : 400
+    status: text === 'Unauthorized' ? 401 : text === 'Forbidden' ? 403 : /Too many/.test(text) ? 429 : /setup|configured/.test(text) ? 503 : 400
   });
 }
 export function requireCheckout() {

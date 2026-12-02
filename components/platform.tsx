@@ -150,18 +150,19 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
       }));
     } catch {}
   }, [selected, vehicle, delivery, insuranceKind, vehicleValue]);
+  const overlayOpen = Boolean(panel || menu);
   useEffect(() => {
-    if (!panel && !menu) return;
-    const active = document.activeElement as HTMLElement;
+    if (!overlayOpen) return;
+    const active = document.activeElement;
+    const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    closeRef.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setPanel(null);
         setMenu(false);
       }
       if (e.key === 'Tab') {
-        const root = document.querySelector('[role="dialog"]');
+        const root = closeRef.current?.closest('[role="dialog"]');
         const focusable = root?.querySelectorAll<HTMLElement>('button:not(:disabled),a,input,select,textarea');
         if (!focusable?.length) return;
         const first = focusable[0],
@@ -177,11 +178,23 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     };
     window.addEventListener('keydown', key);
     return () => {
-      document.body.style.overflow = '';
+      document.body.style.overflow = previousOverflow;
       window.removeEventListener('keydown', key);
-      active?.focus();
+      if (active instanceof HTMLElement) active.focus({ preventScroll: true });
     };
+  }, [overlayOpen]);
+  useEffect(() => {
+    if (panel || menu) closeRef.current?.focus({ preventScroll: true });
   }, [panel, menu]);
+  useEffect(() => {
+    if (!menu) return;
+    const desktop = window.matchMedia('(width > 640px)');
+    function onResize(event: MediaQueryListEvent) {
+      if (event.matches) setMenu(false);
+    }
+    desktop.addEventListener('change', onResize);
+    return () => desktop.removeEventListener('change', onResize);
+  }, [menu]);
   useEffect(() => {
     if (!toast) return;
     const timer = setTimeout(() => setToast(''), 3500);
@@ -468,7 +481,10 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const visible = servicesForVehicle(vehicle).filter(s => (category === 'All services' || s.category === category) && (s.name + ' ' + s.description).toLowerCase().includes(query.toLowerCase()));
   return <>
  <div className="announcement"><span>Soft copies first. Hard copies delivered across Lagos.</span><a href="#how-it-works">See how it works <ArrowRight size={12} /></a></div>
- <header className="header"><div className="container header-inner"><BrandLogo /><nav aria-label="Main navigation"><a href="#services">Our services</a><a href="#how-it-works">How it works</a><button onClick={() => open('fleet')}>For organizations</button><Link href="/service-documents">Service Documents</Link></nav><div className="header-actions"><button className="cart-button" onClick={checkout} aria-label={`Open order, ${selected.length} documents`}><ShoppingCart size={21} strokeWidth={1.5} /><span>{selected.length}</span></button><button className="button button-small desktop-start" onClick={scrollServices}>Get started <ArrowUpRight size={15} /></button><button className="menu-button" onClick={() => setMenu(true)} aria-label="Open menu"><Menu /></button></div></div></header>
+ <header className="header"><div className="container header-inner"><BrandLogo /><nav aria-label="Main navigation"><a href="#services">Our services</a><a href="#how-it-works">How it works</a><button onClick={() => open('fleet')}>For organizations</button><Link href="/service-documents">Service Documents</Link></nav><div className="header-actions"><button className="cart-button" onClick={checkout} aria-label={`Open order, ${selected.length} documents`}><ShoppingCart size={21} strokeWidth={1.5} /><span>{selected.length}</span></button><button className="button button-small desktop-start" onClick={scrollServices}>Get started <ArrowUpRight size={15} /></button><button className="menu-button" onClick={event => {
+   event.currentTarget.focus({ preventScroll: true });
+   setMenu(true);
+ }} aria-label="Open menu" aria-haspopup="dialog" aria-expanded={menu}><Menu /></button></div></div></header>
  <main>
  <section className="container hero" aria-label="Vehicle documents made simple">
   <div className="hero-main">
@@ -687,7 +703,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  <button className="chat-button" onClick={() => open('support')} aria-label="Get help"><MessageCircle size={24} /><span className="chat-notification" /></button>
  {toast && <div className="toast" role="status"><CircleHelp size={18} />{toast}<button onClick={() => setToast('')} aria-label="Dismiss"><X size={16} /></button></div>}
  {demo && <div className="preview-badge"><span className="status-dot" /> {testCheckout ? 'Paystack test mode' : 'Preview mode'} <span>·</span> No live payments</div>}
- {menu && <div className="modal-backdrop mobile-menu-backdrop" onClick={() => setMenu(false)}><div className="mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation" onClick={e => e.stopPropagation()}><div className="modal-top"><BrandLogo /><button ref={closeRef} onClick={() => setMenu(false)} aria-label="Close menu"><X /></button></div><h3>Vehicle documents</h3><div className="mobile-menu-feature"><button onClick={() => {
+ {menu && <div className="modal-backdrop mobile-menu-backdrop" onClick={() => setMenu(false)}><div className="mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation" onClick={e => e.stopPropagation()}><div className="modal-top"><ModalLogo /><button ref={closeRef} onClick={() => setMenu(false)} aria-label="Close menu"><X /></button></div><h3>Vehicle documents</h3><div className="mobile-menu-feature"><button onClick={() => {
             setCategory('Essentials');
             scrollServices();
           }}><FileText size={18} /> Vehicle renewals <small>Essentials</small></button><button onClick={() => {

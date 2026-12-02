@@ -29,6 +29,7 @@ export async function POST(request: Request) {
     await indexes();
     await (await db()).collection('orders').insertOne({
       ...data,
+      customerType: 'b2c',
       uploads,
       delivery: data.services.length ? data.delivery : 'collection',
       address: pricing.shipping ? data.address : '',

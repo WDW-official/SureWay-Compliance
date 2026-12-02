@@ -1,231 +1,565 @@
 'use client';
 
-import BrandLogo, { ModalLogo } from '@/components/brand-logo';
+import BrandLogo from '@/components/brand-logo';
+import AdminAgent from '@/components/admin-agent';
+import CorporateRegister from '@/components/corporate-register';
+import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import {
+  ArrowRight, ArrowUpRight, Ban, Bell, Bot, CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck,
+  Building2, Eye, EyeOff, FileClock, FileText, FolderOpen, LayoutDashboard, LogOut, Menu, MessageSquareText, PackageCheck, Receipt,
+  RefreshCw, Search, ShieldAlert, ShieldCheck, UsersRound, Wallet, type LucideIcon
+} from 'lucide-react';
+import { money, services, statusLabels, statuses, uploadKindLabels, type UploadKind } from '@/lib/catalog';
 import { refundLabels, refundPausesFulfillment } from '@/lib/refunds';
-import { useState, useEffect, type FormEvent } from 'react';
-import { ArrowUpRight, LogOut, LoaderCircle, PackageCheck, UsersRound, Mail, FileText, RefreshCw } from 'lucide-react';
-import { money, statusLabels, statuses, insuranceLabels, uploadKindLabels, type Insurance, type RequestKinds, type UploadKind, type calculatePricing } from '@/lib/catalog';
-type Archive = {
-  submissionState?: string;
-  submissionAttempts?: number;
-  submissionError?: string;
-  driveFolderId?: string;
+import { orderViews, type OrderView } from '@/lib/admin-orders';
+import { renewalBands, renewalStatus, type RenewalBand, type RenewalState } from '@/lib/renewals';
+import { staffPasswordMaxLength, staffPasswordMinLength, staffRoleLabels, staffRoles, type StaffRole, type StaffSession } from '@/lib/staff-permissions';
+
+type Archive = { driveFolderId?: string; submissionState?: string; submissionAttempts?: number; submissionError?: string };
+type Row = {
+  _id: string; reference: string; name: string; email: string; phone: string; plate: string; make: string;
+  vehicleType?: string; status: string; total: number; services: string[]; delivery: string;
+  testCheckout?: boolean; paymentVerified: boolean; documentsCreated: boolean;
 };
+type StaffDocument = {
+  id: string; name: string; url: string; review?: { id: string; state: 'approved' | 'rejected'; note: string };
+  release?: { email: string };
+  renewal?: { documentType: string; state: RenewalState; expiryDate: string | null };
+};
+type Order = Row & Archive & {
+  address: string; paidAt?: string; paystackTransactionId?: string; documentsCreatedAt?: string;
+  insurance?: { kind: string }; documents: StaffDocument[];
+  uploads: { name: string; url: string; documentType?: UploadKind }[];
+  refund?: { status: string; reference: string; amountKobo: number };
+};
+type Lead = Archive & { _id: string; name: string; company?: string; email: string; phone: string; kind: string; status: string; message: string; documents: string[] };
+type Job = { key: string; subject: string; lastError?: string; attempts: number };
+type Account = { _id: string; name: string; email: string; role: StaffRole; active: boolean };
+type Dashboard = { counts: Record<OrderView, number> | null; orders: Row[]; total: number; page: number; pageSize: number; refreshedAt: string; source: string | null };
+type RenewalReport = {
+  counts: { upcoming: number; expired: number; unknown: number };
+  rows: { reference: string; make?: string; plate?: string; documentName: string; documentType?: string;
+    expiryDate: string | null; daysRemaining: number | null }[];
+  page: number; pageSize: number; total: number; refreshedAt: string;
+};
+type Tab = 'overview' | 'orders' | 'corporate' | 'renewals' | 'enquiries' | 'notifications' | 'agent' | 'staff';
+type Filters = { segment: 'b2c' | 'b2b'; from: string; to: string; view: OrderView; q: string; page: number };
+
+const metricStyles: Record<OrderView, { icon: LucideIcon; tone?: string }> = {
+  all: { icon: Receipt },
+  awaitingPayment: { icon: Wallet, tone: 'warning' },
+  paid: { icon: CheckCircle2, tone: 'success' },
+  processing: { icon: PackageCheck },
+  completed: { icon: ClipboardCheck, tone: 'success' },
+  cancelled: { icon: Ban, tone: 'danger' },
+  qaExceptions: { icon: ShieldAlert, tone: 'danger' }
+};
+const renewalMetrics = [
+  { band: 'upcoming', label: 'Upcoming renewals', icon: CalendarClock, tone: 'warning' },
+  { band: 'expired', label: 'Expired documents', icon: FileClock, tone: 'danger' }
+] as const;
+
+function documentTypeName(id?: string) {
+  return id === 'insurance' ? 'Motor vehicle insurance' : services.find(service => service.id === id)?.name ?? 'Unclassified';
+}
+
+async function api<T>(path: string, options?: RequestInit): Promise<T> {
+  const response = await fetch('/api/admin' + path, { cache: 'no-store', ...options });
+  const payload = await response.json();
+  if (!response.ok) throw new Error(payload.error || 'Could not complete the request.');
+  return payload;
+}
+
+function json(method: string, value: unknown): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) };
+}
+
+function orderStatus(status: string, paymentVerified: boolean) {
+  return status === 'paid' && !paymentVerified ? 'Awaiting payment verification' : statusLabels[status] ?? status;
+}
+
+function orderStatusTone(status: string, paymentVerified: boolean) {
+  if (status === 'cancelled') return 'danger';
+  if (status === 'completed' || status === 'paid' && paymentVerified) return 'success';
+  return status === 'paid' || status === 'payment_pending' ? 'warning' : 'neutral';
+}
+
 function ArchiveStatus({ record }: { record: Archive }) {
   if (!record.submissionState) return null;
-  return <p>{record.driveFolderId ? <a href={`https://drive.google.com/drive/folders/${encodeURIComponent(record.driveFolderId)}`} target="_blank" rel="noreferrer">Open Google Drive folder ↗</a> : `Google Drive: ${(record.submissionAttempts || 0) >= 10 ? 'needs attention' : record.submissionState}`}{record.submissionError && <small>{record.submissionError}</small>}</p>;
+  return <p className="admin-source">{record.driveFolderId
+    ? <a className="text-link" href={'https://drive.google.com/drive/folders/' + encodeURIComponent(record.driveFolderId)} target="_blank" rel="noreferrer">Open private Drive archive <ArrowUpRight size={14} /></a>
+    : 'Drive archive: ' + ((record.submissionAttempts ?? 0) >= 10 ? 'needs attention' : record.submissionState)}
+    {record.submissionError && <small> · {record.submissionError}</small>}</p>;
 }
-type Order = Archive & {
-  _id: string;
-  reference: string;
-  name: string;
-  email: string;
-  phone: string;
-  status: string;
-  make: string;
-  vehicleType?: string;
-  insurance?: Insurance;
-  requests?: RequestKinds;
-  pricing?: ReturnType<typeof calculatePricing>;
-  plate: string;
-  delivery: string;
-  address: string;
-  total: number;
-  createdAt: string;
-  paidAt?: string;
-  testCheckout?: boolean;
-  paystackTransactionId?: string;
-  documentsCreatedAt?: string;
-  refund?: { reference: string; status: string; amountKobo: number; reason: string };
-  documents: {
-    name: string;
-    url: string;
-  }[];
-  uploads: {
-    documentType?: UploadKind;
-    name: string;
-    url: string;
-  }[];
-};
-type Lead = Archive & {
-  _id: string;
-  name: string;
-  email: string;
-  phone: string;
-  company: string;
-  fleetSize?: number;
-  kind: string;
-  documents: string[];
-  message: string;
-  status: string;
-  createdAt: string;
-};
-type Job = {
-  key: string;
-  subject: string;
-  lastError: string;
-  attempts: number;
-};
-export default function Admin() {
-  const [logged, setLogged] = useState(false),
-    [busy, setBusy] = useState(false),
-    [error, setError] = useState(''),
-    [orders, setOrders] = useState<Order[]>([]),
-    [leads, setLeads] = useState<Lead[]>([]),
-    [jobs, setJobs] = useState<Job[]>([]),
-    [tab, setTab] = useState('orders'),
-    [active, setActive] = useState<Order | null>(null),
-    [password, setPassword] = useState('');
-  async function load() {
-    setBusy(true);
-    try {
-      const res = await fetch('/api/admin/orders');
-      if (res.status === 401) {
-        setLogged(false);
-        return;
-      }
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setLogged(true);
-      setOrders(data);
-      const leadRes = await fetch('/api/admin/enquiries');
-      const leadData = await leadRes.json();
-      if (!leadRes.ok) throw new Error(leadData.error);
-      setLeads(leadData.enquiries);
-      setJobs(leadData.notifications);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load workspace');
-    } finally {
-      setBusy(false);
-    }
-  }
+
+function PasswordField({ label, autoComplete }: {
+  label: string;
+  autoComplete: 'current-password' | 'new-password';
+}) {
+  const id = useId();
+  const input = useRef<HTMLInputElement>(null);
+  const [visible, setVisible] = useState(false);
+  const newPassword = autoComplete === 'new-password';
   useEffect(() => {
-    load();
+    const form = input.current?.form;
+    const conceal = () => setVisible(false);
+    form?.addEventListener('reset', conceal);
+    return () => form?.removeEventListener('reset', conceal);
   }, []);
-  async function login(e: FormEvent) {
-    e.preventDefault();
+  return <div className="admin-password">
+    <label htmlFor={id}>{label}</label>
+    <div className="admin-password-input">
+      <input ref={input} id={id} name="password" type={visible ? 'text' : 'password'} autoComplete={autoComplete}
+        minLength={newPassword ? staffPasswordMinLength : undefined} maxLength={staffPasswordMaxLength}
+        aria-describedby={newPassword ? id + '-hint' : undefined} spellCheck={false} autoCapitalize="none" required />
+      <button className="admin-control" type="button" aria-controls={id} aria-label={visible ? 'Hide password' : 'Show password'}
+        onClick={() => setVisible(value => !value)}>
+        {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
+      </button>
+    </div>
+    {newPassword && <small id={id + '-hint'}>At least {staffPasswordMinLength} characters.</small>}
+  </div>;
+}
+
+function EmptyState({ icon: Icon, title, description, action, compact = false }: {
+  icon: LucideIcon;
+  title: string;
+  description?: string;
+  action?: { label: string; onClick: () => void };
+  compact?: boolean;
+}) {
+  return <div className={compact ? 'admin-empty admin-empty-compact' : 'admin-empty'}>
+    <span className="admin-icon"><Icon size={compact ? 17 : 25} aria-hidden="true" /></span>
+    <div className="admin-empty-copy">
+      {compact ? <strong>{title}</strong> : <h2>{title}</h2>}
+      {description && <p>{description}</p>}
+    </div>
+    {action && <button type="button" className="admin-control" onClick={action.onClick}>{action.label}</button>}
+  </div>;
+}
+
+function OrderDialog({ order, session, onClose, onChange }: { order: Order; session: StaffSession; onClose: () => void; onChange: (order: Order) => Promise<void> }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => { dialog.current?.showModal(); }, []);
+  const can = (permission: StaffSession['permissions'][number]) => session.permissions.includes(permission);
+  const paid = Boolean(order.paidAt && order.paystackTransactionId);
+  const held = order.status === 'cancelled' || refundPausesFulfillment(order.refund, order.total);
+  const documentTypes = [...(order.services ?? []), ...(order.insurance ? ['insurance'] : [])];
+  async function update(path: string, options: RequestInit) {
     setBusy(true);
     setError('');
     try {
-      const res = await fetch('/api/admin/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          password
-        })
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setPassword('');
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Sign-in failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function updateOrder(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      const res = await fetch('/api/admin/orders', {
-        method: 'PATCH',
-        body: new FormData(e.currentTarget)
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error);
-      setActive(null);
-      await load();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Update failed');
-    } finally {
-      setBusy(false);
-    }
-  }
-  async function orderAction(path: 'refund' | 'documents-created', input: Record<string, unknown>) {
-    if (!active || busy) return;
-    setBusy(true);
-    setError('');
-    const reference = active.reference;
-    try {
-      const response = await fetch('/api/admin/orders/' + path, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reference, ...input })
-      });
-      const data = await response.json();
-      const { error, ...changes } = data;
-      setActive(order => order?.reference === reference ? { ...order, ...changes } : order);
-      if (!response.ok) throw new Error(error);
-      setOrders(orders => orders.map(order => order.reference === reference ? { ...order, ...changes } : order));
+      await api(path, options);
     } catch (error) {
-      setError(error instanceof Error ? error.message : 'Could not update the order.');
+      setError(error instanceof Error ? error.message : 'Could not save.');
     } finally {
+      try { await onChange(order); } catch { setError('Could not refresh this order.'); }
       setBusy(false);
     }
   }
-  async function updateLead(id: string, status: string) {
-    setError('');
-    try {
-      const res = await fetch('/api/admin/enquiries', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          id,
-          status
-        })
-      });
-      if (!res.ok) throw new Error('Could not update enquiry');
-      await load();
-    } catch (e) {
-      setError(String(e));
+  const action = (path: string, fields: Record<string, unknown>) => update('/orders/' + path, json('POST', { reference: order.reference, ...fields }));
+
+  return <dialog ref={dialog} className="modal admin-order-dialog" aria-labelledby="order-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
+    <div className="modal-top"><h2 id="order-title">{order.reference}</h2><button type="button" disabled={busy} onClick={onClose} aria-label="Close order">×</button></div>
+    <p className="modal-description">{order.name} · {order.email} · {order.phone}<br />{order.make} · {order.plate}<br />{order.delivery === 'delivery' ? order.address : order.insurance && !order.services?.length ? 'Digital insurance' : 'Collection'}</p>
+    <p>{orderStatus(order.status, paid)} · {paid ? 'Verified payment' : 'Payment unverified'} · {money(order.total, true)}</p>
+    <ArchiveStatus record={order} />
+    {error && <p className="form-error" role="alert">{error}</p>}
+    <h3>Supporting uploads</h3>
+    {order.uploads.length
+      ? <ul className="admin-documents">{order.uploads.map((file, index) => <li key={index}><a href={file.url} target="_blank" rel="noreferrer"><FileText size={15} />{file.name}{file.documentType && ' · ' + uploadKindLabels[file.documentType]}</a></li>)}</ul>
+      : <EmptyState compact icon={FolderOpen} title="No files attached" />}
+    <h3>Output documents</h3>
+    {order.documents.map(file => <section key={file.id} className="admin-file">
+      <a className="text-link" href={file.url} target="_blank" rel="noreferrer">{file.name} <ArrowUpRight size={14} /></a>
+      <p>{file.release ? 'Released to verified recipient' : file.review?.state === 'approved' ? 'Approved · awaiting release' : file.review?.state === 'rejected' ? 'Rejected · correction needed' : 'Awaiting QA'}</p>
+      {file.release && <p className="admin-source">{file.renewal?.state === 'superseded' ? 'Superseded version' :
+        file.renewal?.state === 'no-expiry' ? 'No expiry applies' : file.renewal?.expiryDate ? 'Verified expiry · ' + file.renewal.expiryDate : 'Expiry unverified'}</p>}
+      {file.review?.note && <p className="admin-source">{file.review.note}</p>}
+      {!session.bootstrap && !held && paid && !file.release && can('documents:review') && <form className="stacked-form" onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void action('documents', { documentId: file.id, action: data.get('decision'), note: data.get('note') });
+      }}><label>Review decision<select name="decision"><option value="approve">Approve version</option><option value="reject">Request correction</option></select></label>
+        <label>Review note<input name="note" required minLength={3} maxLength={500} /></label>
+        <button className="button button-small" disabled={busy}>Save review</button>
+      </form>}
+      {!session.bootstrap && !held && paid && !file.release && file.review?.state === 'approved' && can('documents:release') && <form className="stacked-form" onSubmit={event => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void action('documents', { documentId: file.id, action: 'release', reviewId: file.review?.id, email: data.get('email'), recipientConfirmed: data.get('confirm') === 'on' });
+      }}><label>Verified email<input name="email" type="email" required /></label>
+        <label className="checkbox-label"><input name="confirm" type="checkbox" required /> I verified this recipient for the order.</label>
+        <button className="button button-small" disabled={busy}>Release this version and email recipient</button>
+      </form>}
+      {!session.bootstrap && !held && paid && file.release && file.review?.state === 'approved' && can('documents:review') && documentTypes.length > 0 &&
+        <details className="admin-renewal-details"><summary>Record renewal details</summary>
+          <form className="stacked-form" onSubmit={event => {
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            void action('documents', { documentId: file.id, action: 'record-renewal', documentType: data.get('documentType'),
+              state: data.get('state'), expiryDate: data.get('expiryDate') || null, detailsConfirmed: data.get('confirm') === 'on' });
+          }}>
+            <label>Document type<select required name="documentType" defaultValue={file.renewal?.documentType ?? ''}>
+              <option value="" disabled>Choose a type</option>
+              {documentTypes.map(id => <option value={id} key={id}>{documentTypeName(id)}</option>)}
+            </select></label>
+            <label>Version status<select name="state" defaultValue={file.renewal?.state ?? 'current'}>
+              <option value="current">Current version</option><option value="superseded">Superseded by a replacement</option><option value="no-expiry">No expiry applies</option>
+            </select></label>
+            <label>Verified expiry date<input name="expiryDate" type="date" defaultValue={file.renewal?.expiryDate ?? ''} /></label>
+            <p className="admin-source">Leave the date blank if expiry is unknown or does not apply.</p>
+            <label className="checkbox-label"><input name="confirm" type="checkbox" required /> I checked these details against the issued document.</label>
+            <button className="button button-small" disabled={busy}>Save renewal details</button>
+          </form>
+        </details>}
+    </section>)}
+    {!order.documents.length && <EmptyState compact icon={FileText} title="No output documents yet" />}
+    {can('orders:write') && !held && paid && order.status !== 'completed' && <section className="admin-file">
+      <h3>Fulfilment</h3>
+      {!order.documentsCreatedAt && !order.documents.length && <button className="text-link" type="button" disabled={busy} onClick={() => action('documents-created', {})}>Mark documents created</button>}
+      <form className="stacked-form" onSubmit={event => { event.preventDefault(); void update('/orders', { method: 'PATCH', body: new FormData(event.currentTarget) }); }}>
+        <input type="hidden" name="reference" value={order.reference} />
+        <label>Order status<select name="status" key={order.status} defaultValue={order.status === 'paid' ? 'processing' : order.status}>
+          {statuses.filter(status => !['paid', 'payment_pending'].includes(status) && (status !== 'out_for_delivery' || order.delivery === 'delivery') &&
+            (status !== 'ready_for_collection' || order.delivery === 'collection' && !(order.insurance && !order.services?.length))).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
+        </select></label>
+        <label>Attach a version for QA<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" /></label>
+        <button className="button button-small" disabled={busy}>Save fulfilment update</button>
+      </form>
+    </section>}
+    {can('refunds') && paid && <section className="admin-file"><h3>Exceptional refund</h3>
+      {order.refund ? <><p>{refundLabels[order.refund.status]} · {money(order.refund.amountKobo / 100, true)}</p>
+        {order.refund.status !== 'processed' && <button className="text-link" type="button" disabled={busy} onClick={() => action('refund', { action: 'refresh' })}>Check status with Paystack</button>}</>
+        : <form className="stacked-form" onSubmit={event => {
+          event.preventDefault();
+          const data = new FormData(event.currentTarget);
+          if (window.confirm('Submit this exceptional refund to Paystack?')) {
+            void action('refund', { action: 'refund', reason: data.get('reason'), amountKobo: Math.round(Number(data.get('amount')) * 100) });
+          }
+        }}><label>Refund amount (₦)<input name="amount" type="number" min="0.01" max={order.total} step="0.01" defaultValue={order.total} required /></label>
+          <label>Reason<textarea name="reason" required minLength={10} maxLength={250} /></label>
+          <button className="button button-small" disabled={busy}>Submit refund to Paystack</button>
+        </form>}
+    </section>}
+  </dialog>;
+}
+
+export default function Admin() {
+  const [session, setSession] = useState<StaffSession | null>(null);
+  const [setup, setSetup] = useState<boolean | null>(null);
+  const [tab, setTab] = useState<Tab>('overview');
+  const [navigation, showNavigation] = useState(false);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const navigationToggle = useRef<HTMLButtonElement>(null);
+  const [filters, setFilters] = useState<Filters>({ segment: 'b2c', from: '', to: '', view: 'all', q: '', page: 1 });
+  const [search, setSearch] = useState('');
+  const [revision, setRevision] = useState(0);
+  const [dashboard, setDashboard] = useState<Dashboard | null>(null);
+  const [renewals, setRenewals] = useState<RenewalReport | null>(null);
+  const [renewalBand, setRenewalBand] = useState<RenewalBand>('upcoming');
+  const [renewalPage, setRenewalPage] = useState(1);
+  const [renewalsLoading, setRenewalsLoading] = useState(false);
+  const [renewalsError, setRenewalsError] = useState('');
+  const [leads, setLeads] = useState<Lead[] | null>(null);
+  const [jobs, setJobs] = useState<Job[] | null>(null);
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [active, setActive] = useState<Order | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const loadSession = useCallback(async () => {
+    const status = await api<{ setup: boolean }>('/login');
+    setSetup(status.setup);
+    const response = await fetch('/api/admin/session', { cache: 'no-store' });
+    if (response.status === 401) { setSession(null); return; }
+    if (!response.ok) throw new Error('Could not load your staff session.');
+    const operator: StaffSession = await response.json();
+    setSession(operator);
+    if (operator.bootstrap) setTab('staff');
+  }, []);
+  useEffect(() => { void loadSession().catch(error => setError(error.message)); }, [loadSession]);
+
+  useEffect(() => {
+    if (!navigation) return;
+    const desktop = window.matchMedia('(width > 760px)');
+    function onResize(event: MediaQueryListEvent) {
+      if (event.matches) showNavigation(false);
     }
-  }
-  return <div className="admin-app"><header className="admin-header"><BrandLogo href="/" /><a href="/" className="text-link">View website <ArrowUpRight size={14} /></a>{logged && <button onClick={async () => {
-        await fetch('/api/admin/logout', {
-          method: 'POST'
-        });
-        setLogged(false);
-      }} className="text-link"><LogOut size={15} /> Sign out</button>}</header>{!logged ? <main className="admin-login"><div className="eyebrow">SUREWAY TEAM ACCESS</div><h1>A clearer view of the work ahead.</h1><p>Sign in to manage orders and enquiries.</p><form onSubmit={login}><label>Workspace password<input type="password" required autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} /></label><button className="button full-width" disabled={busy}>{busy ? <LoaderCircle size={17} className="spin" /> : null} Sign in securely</button></form></main> : <main className="admin-main"><div className="admin-title"><div><div className="eyebrow">YOUR OPERATIONS, IN ONE PLACE</div><h1>Let’s keep things moving.</h1></div><button className="button" onClick={load} disabled={busy}><RefreshCw size={15} className={busy ? 'spin' : ''} /> Refresh</button></div><div className="admin-stats"><div><PackageCheck /><b>{orders.filter(o => !['completed', 'payment_pending', 'cancelled'].includes(o.status)).length}</b><span>Active paid orders</span></div><div><UsersRound /><b>{leads.filter(l => l.status === 'new').length}</b><span>New enquiries</span></div><div><Mail /><b>{jobs.length}</b><span>Pending notifications</span></div></div><div className="admin-tabs">{['orders', 'enquiries', 'notifications'].map(t => <button key={t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>{t}</button>)}</div>{tab === 'orders' ? <div className="admin-table"><table><thead><tr><th>Reference / customer</th><th>Vehicle</th><th>Amount</th><th>Status</th><th /></tr></thead><tbody>{orders.map(o => <tr key={o._id}><td><b>{o.reference}</b>{o.testCheckout && <small>Paystack test order</small>}<small>{o.name} · {o.email}</small></td><td>{o.make}<small>{o.plate}</small></td><td>{money(o.total, true)}</td><td><span className="admin-status">{statusLabels[o.status]}</span></td><td><button className="text-link" onClick={() => setActive(o)}>Manage <ArrowUpRight size={14} /></button></td></tr>)}</tbody></table>{!orders.length && <p className="admin-empty">New orders will appear here.</p>}</div> : tab === 'enquiries' ? <div className="admin-leads">{leads.map(l => <article key={l._id}><div className="eyebrow">{l.kind.toUpperCase()} ENQUIRY · {new Date(l.createdAt).toLocaleDateString()}</div><h3>{l.company || l.name}</h3><p>{l.name} · {l.fleetSize ? `${l.fleetSize} vehicles` : ''}</p><p><a href={'mailto:' + l.email}>{l.email}</a> · <a href={'tel:' + l.phone}>{l.phone}</a></p><p>{l.documents.join(', ')}</p><p className="lead-message">{l.message}</p><ArchiveStatus record={l} /><select aria-label="Enquiry status" value={l.status} onChange={e => updateLead(l._id, e.target.value)}><option value="new">New</option><option value="contacted">Contacted</option><option value="resolved">Resolved</option></select></article>)}{!leads.length && <p className="admin-empty">Fleet, registration and support enquiries will appear here.</p>}</div> : <div className="admin-leads">{jobs.map(j => <article key={j.key}><h3>{j.subject}</h3><p>{j.lastError || 'Queued for delivery'}</p><small>{j.attempts} delivery attempt(s)</small></article>)}{!jobs.length && <p className="admin-empty">All notifications have been delivered.</p>}</div>}</main>}{error && <div className="admin-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}{active && <div className="modal-backdrop" onClick={() => setActive(null)}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="order-title" onClick={e => e.stopPropagation()}><div className="modal-top"><ModalLogo /><button onClick={() => setActive(null)} aria-label="Close">×</button></div><h2 id="order-title">{active.reference}</h2><p className="modal-description">{active.name} · {active.email}<br />{active.phone}<br />{active.make} · {active.plate}{active.vehicleType && ` · ${active.vehicleType}`}<br />{active.insurance && active.pricing?.items?.length === 0 ? 'Digital insurance order' : active.delivery === 'delivery' ? active.address : 'Free collection'}</p><ArchiveStatus record={active} />
-<div className="review-items">
- {active.pricing?.items?.map(item => <div key={item.id}>
-  <span>{item.name}{(item.id === 'cmr' || item.id === 'tint') && active.requests?.[item.id] && ` · ${active.requests[item.id]}`}</span>
-  <b>{money(item.fee)} + {money(item.charge)}</b>
- </div>)}
- {active.insurance && <div>
-  <span>{insuranceLabels[active.insurance.kind]}{active.insurance.kind === 'comprehensive' && ` · Vehicle value ${money(active.insurance.vehicleValue, true)}`}</span>
-  <b>{money(active.pricing?.premium ?? 0, true)}</b>
- </div>}
-</div>
-<div className="admin-documents">{[...active.uploads, ...active.documents].map((file: Order['uploads'][number], i) => <a href={file.url} target="_blank" rel="noreferrer" key={i}><FileText size={15} />{file.name}{file.documentType && ` · ${uploadKindLabels[file.documentType]}`}<ArrowUpRight size={13} /></a>)}</div>
-{['paid', 'processing'].includes(active.status) && !refundPausesFulfillment(active.refund, active.total) && !active.documentsCreatedAt && !active.documents.length &&
-  <button className="text-link" type="button" disabled={busy} onClick={() => orderAction('documents-created', {})}>Mark documents created</button>}
-{active.documentsCreatedAt && <p className="modal-footnote">Document creation recorded.</p>}
-{active.paidAt && active.paystackTransactionId && <section className="admin-refund" aria-label="Refund">
-  <h3>Exceptional refund</h3>
-  {active.refund ? <>
-    <p>{refundLabels[active.refund.status]} · {money(active.refund.amountKobo / 100, true)}</p>
-    <p className="modal-footnote">{active.refund.reference}</p>
-    {active.refund.status !== 'processed' &&
-      <button className="text-link" type="button" disabled={busy} onClick={() => orderAction('refund', { action: 'refresh' })}>Check status with Paystack</button>}
-  </> : <form className="stacked-form" onSubmit={event => {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    void orderAction('refund', {
-      action: 'refund',
-      amountKobo: Math.round(Number(form.get('amount')) * 100),
-      reason: form.get('reason')
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !sidebarRef.current?.contains(event.target)) showNavigation(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      showNavigation(false);
+      navigationToggle.current?.focus({ preventScroll: true });
+    }
+    desktop.addEventListener('change', onResize);
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      desktop.removeEventListener('change', onResize);
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [navigation]);
+
+  useEffect(() => {
+    if (!session) return;
+    const controller = new AbortController();
+    async function refresh() {
+      setLoading(true);
+      setError('');
+      try {
+        if (!session) return;
+        const options = { signal: controller.signal };
+        if ((tab === 'overview' || tab === 'orders') && filters.segment === 'b2c' && session.permissions.includes('orders:read')) {
+          const query = new URLSearchParams({ ...filters, page: String(filters.page) });
+          setDashboard(await api<Dashboard>('/dashboard?' + query.toString(), options));
+        } else if (tab === 'enquiries' || tab === 'notifications') {
+          const data = await api<{ enquiries: Lead[]; notifications: Job[] }>('/enquiries', options);
+          setLeads(data.enquiries);
+          setJobs(data.notifications);
+        } else if (tab === 'staff' && !session.bootstrap) {
+          setAccounts(await api<Account[]>('/staff', options));
+        }
+      } catch (error) {
+        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Could not load the dashboard.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void refresh();
+    return () => controller.abort();
+  }, [session, tab, filters, revision]);
+
+  useEffect(() => {
+    if (!session?.permissions.includes('orders:read') || !(tab === 'renewals' || tab === 'overview' && filters.segment === 'b2c')) return;
+    const controller = new AbortController();
+    setRenewalsLoading(true);
+    setRenewalsError('');
+    const query = new URLSearchParams({ band: tab === 'overview' ? 'upcoming' : renewalBand, page: String(tab === 'overview' ? 1 : renewalPage) });
+    void api<RenewalReport>('/renewals?' + query, { signal: controller.signal }).then(data => {
+      if (!controller.signal.aborted) setRenewals(data);
+    }).catch(error => {
+      if (!controller.signal.aborted) { setRenewals(null); setRenewalsError(error.message || 'Could not load renewal records.'); }
+    }).finally(() => {
+      if (!controller.signal.aborted) setRenewalsLoading(false);
     });
-  }}>
-    <label>Refund amount (₦)<input name="amount" type="number" min="0.01" max={active.total} step="0.01" defaultValue={active.total} required /></label>
-    <label>Reason for the exception<textarea name="reason" minLength={10} maxLength={250} required /></label>
-    <button className="button" disabled={busy}>Submit refund to Paystack</button>
-  </form>}
-</section>}
-{active.status === 'cancelled' ? <div className="info-box">This order was cancelled. Fulfillment has stopped.</div> : refundPausesFulfillment(active.refund, active.total) ? <div className="info-box">Fulfillment is paused for this refund.</div> : active.status === 'payment_pending' ? <div className="info-box">Awaiting verified Paystack payment. Processing can begin after payment is confirmed.</div> : <form onSubmit={updateOrder} className="stacked-form"><input type="hidden" name="reference" value={active.reference} /><label>Update status<select name="status" defaultValue={active.status === 'paid' ? 'processing' : active.status}>{statuses.filter(s => !['paid', 'payment_pending'].includes(s) && !(active.insurance && active.pricing?.items?.length === 0 && ['out_for_delivery', 'ready_for_collection'].includes(s))).map(s => <option key={s} value={s}>{statusLabels[s]}</option>)}</select></label><label>Attach a completed document<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" /></label><p className="modal-footnote">Status updates are queued for email and the customer’s selected WhatsApp channel. File links expire after 24 hours; customers can obtain fresh links through order tracking.</p><button className="button" disabled={busy}>{busy ? <LoaderCircle size={17} className="spin" /> : null}Save & notify customer</button></form>}</section></div>}</div>;
+    return () => controller.abort();
+  }, [session, tab, filters.segment, revision, renewalBand, renewalPage]);
+
+  function showRenewals(band: RenewalBand) {
+    setRenewalBand(band);
+    setRenewalPage(1);
+    if (tab !== 'renewals' || band !== renewalBand || renewalPage !== 1) setRenewals(null);
+    setTab('renewals');
+  }
+
+  async function perform(request: () => Promise<unknown>) {
+    setBusy(true);
+    setError('');
+    try { await request(); } catch (error) { setError(error instanceof Error ? error.message : 'Could not complete the action.'); }
+    finally { setBusy(false); }
+  }
+  function login(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    void perform(async () => {
+      await api('/login', json('POST', { ...(setup === false && { email: values.get('email') }), password: values.get('password') }));
+      form.reset();
+      setTab('overview');
+      await loadSession();
+    });
+  }
+  function saveStaff(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = Object.fromEntries(new FormData(form));
+    void perform(async () => {
+      await api('/staff', json('POST', values));
+      form.reset();
+      await loadSession();
+      if (session?.bootstrap) setTab('overview');
+      setRevision(value => value + 1);
+    });
+  }
+  function changeFilters(changes: Partial<Filters>) {
+    setDashboard(null);
+    setFilters(value => ({ ...value, page: 1, ...changes }));
+  }
+  async function openOrder(reference: string) {
+    const [order] = await api<Order[]>('/orders?reference=' + encodeURIComponent(reference));
+    if (!order) throw new Error('Order not found.');
+    setActive(order);
+  }
+
+  const allowed = (permission: StaffSession['permissions'][number]) => session?.permissions.includes(permission);
+  const tabs: { key: Tab; label: string; icon: LucideIcon; visible: boolean }[] = [
+    { key: 'overview', label: 'Overview', icon: LayoutDashboard, visible: !session?.bootstrap },
+    { key: 'orders', label: 'B2C operations', icon: Receipt, visible: !!allowed('orders:read') && !session?.bootstrap },
+    { key: 'corporate', label: 'B2B operations', icon: Building2, visible: !!allowed('orders:read') && !session?.bootstrap },
+    { key: 'renewals', label: 'Renewals', icon: CalendarClock, visible: !!allowed('orders:read') && !session?.bootstrap },
+    { key: 'enquiries', label: 'Enquiries', icon: MessageSquareText, visible: !!allowed('enquiries') && !session?.bootstrap },
+    { key: 'notifications', label: 'Notifications', icon: Bell, visible: !!allowed('notifications') && !session?.bootstrap },
+    { key: 'agent', label: 'AI Operations Centre', icon: Bot, visible: !!allowed('agent:sandbox') },
+    { key: 'staff', label: 'Staff access', icon: UsersRound, visible: !!allowed('staff') }
+  ];
+  const activeTab = tabs.find(item => item.key === tab);
+  const corporateView = tab === 'corporate' || (tab === 'overview' || tab === 'orders') && filters.segment === 'b2b';
+  const hasOrderFilters = Boolean(filters.q.trim() || filters.from || filters.to || filters.view !== 'all');
+  const initials = session?.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+
+  return <div className="admin-app">
+    <header className="admin-header"><div className="admin-brand"><BrandLogo href="/" /><span>Staff workspace</span></div>
+      <div className="admin-header-actions"><a href="/" className="admin-control">Website <ArrowUpRight size={15} aria-hidden="true" /></a>
+        {session && <button className="admin-control" onClick={() => perform(async () => { await api('/logout', { method: 'POST' }); setActive(null); showNavigation(false); setSession(null); })}><LogOut size={16} aria-hidden="true" /> Sign out</button>}
+      </div>
+    </header>
+    {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>Staff sign-in</h1>
+      <p>{setup ? 'Use the workspace setup password to create the first super admin account.' : 'Sign in with your staff account.'}</p>
+      <form className="stacked-form" onSubmit={login}>
+        {setup === false && <label>Email<input name="email" type="email" autoComplete="username" required /></label>}
+        <PasswordField label={setup ? 'Setup password' : 'Password'} autoComplete="current-password" />
+        <button className="button" disabled={busy || setup === null}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        {setup === null && error && <button type="button" className="text-link" onClick={() => perform(loadSession)}>Retry connection</button>}
+      </form></main>
+      : <div className="admin-shell">
+        <aside className="admin-sidebar" ref={sidebarRef}>
+          <button ref={navigationToggle} className="admin-nav-toggle" aria-expanded={navigation} aria-controls="admin-navigation" type="button" onClick={() => showNavigation(open => !open)}><Menu size={18} aria-hidden="true" /> Workspace menu <ChevronDown size={16} aria-hidden="true" /></button>
+          <nav id="admin-navigation" aria-label="Admin workspace" className={navigation ? 'expanded' : ''}>
+            <div className="admin-identity"><span aria-hidden="true">{initials}</span><p>{session.name}<small>{staffRoleLabels[session.role]}</small></p></div>
+            <div className="admin-nav-items">
+              {tabs.filter(item => item.visible).map(({ key, label, icon: Icon }) => <button key={key} type="button" aria-current={tab === key ? 'page' : undefined} onClick={() => {
+                if (key === 'orders' && filters.segment !== 'b2c') changeFilters({ segment: 'b2c' });
+                setTab(key);
+                if (navigation) navigationToggle.current?.focus({ preventScroll: true });
+                showNavigation(false);
+              }}><Icon size={18} aria-hidden="true" />{label}</button>)}
+            </div>
+          </nav>
+        </aside>
+        <main className="admin-main">
+          <div className="admin-title"><h1>{activeTab?.label}</h1>
+            {!corporateView && <button className="admin-control" onClick={() => setRevision(value => value + 1)} disabled={loading || tab === 'renewals' && renewalsLoading}><RefreshCw size={16} aria-hidden="true" className={loading || tab === 'renewals' && renewalsLoading ? 'spin' : undefined} /> Refresh</button>}
+          </div>
+          {loading && <p className="admin-source" role="status">Loading…</p>}
+          {(tab === 'overview' || tab === 'orders') && allowed('orders:read') && <>
+            <div className="admin-filters admin-filter-bar">
+              <label>Customer segment<select value={filters.segment} onChange={event => changeFilters({ segment: event.target.value === 'b2b' ? 'b2b' : 'b2c', view: 'all' })}><option value="b2c">B2C retail</option><option value="b2b">B2B corporate</option></select></label>
+              {filters.segment === 'b2c' && <>
+                <label>From<input type="date" value={filters.from} onChange={event => changeFilters({ from: event.target.value })} /></label>
+                <label>Through<input type="date" value={filters.to} onChange={event => changeFilters({ to: event.target.value })} /></label>
+              </>}
+            </div>
+            {filters.segment === 'b2c' && <p className="admin-source admin-filter-source">{dashboard?.source ?? 'MongoDB · retail orders'}{dashboard && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(dashboard.refreshedAt)) + ' WAT'}</p>}
+            {tab === 'overview' && filters.segment === 'b2c' && <div className="admin-metrics">
+              {(Object.entries(orderViews) as [OrderView, string][]).map(([key, label]) => {
+                const { icon: Icon, tone } = metricStyles[key];
+                return <button key={key} type="button" className="admin-metric" disabled={!dashboard?.counts} onClick={() => { setSearch(''); changeFilters({ view: key, q: '' }); setTab('orders'); }}>
+                  <span className="admin-metric-top"><span className="admin-icon" data-tone={tone}><Icon size={20} aria-hidden="true" /></span>{dashboard?.counts && <ArrowUpRight size={16} aria-hidden="true" />}</span>
+                  <strong>{dashboard?.counts?.[key] ?? '—'}</strong><span className="admin-metric-label">{label}</span>
+                </button>;
+              })}
+              {renewalMetrics.map(({ band, label, icon: Icon, tone }) =>
+                <button key={band} type="button" className="admin-metric" onClick={() => showRenewals(band)}>
+                  <span className="admin-metric-top"><span className="admin-icon" data-tone={tone}><Icon size={20} aria-hidden="true" /></span><ArrowUpRight size={16} aria-hidden="true" /></span>
+                  <strong>{renewals?.counts[band] ?? '—'}</strong><span className="admin-metric-label">{label}</span>
+                  <small>{renewalsError ? 'Could not load' : band === 'upcoming' ? 'Next 30 days' : 'Before today'}</small>
+                </button>)}
+              <div className="admin-metric admin-metric-unavailable"><span className="admin-icon"><ShieldCheck size={20} aria-hidden="true" /></span><span className="admin-metric-label">Approvals awaiting action</span><small>Source unavailable</small></div>
+            </div>}
+            {tab === 'orders' && filters.segment === 'b2c' && <>
+              <form className="admin-filters admin-filter-bar admin-order-search" onSubmit={event => { event.preventDefault(); changeFilters({ q: search }); }}>
+                <label>Search orders<input type="search" value={search} maxLength={100} placeholder="Reference, contact or vehicle" onChange={event => setSearch(event.target.value)} /></label>
+                <label>Status<select value={filters.view} onChange={event => changeFilters({ view: event.target.value as OrderView })}>{Object.entries(orderViews).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+                <button className="button button-small"><Search size={16} aria-hidden="true" /> Search</button>
+              </form>
+              {dashboard && (dashboard.orders.length ? <div className="admin-table" role="region" aria-label="Retail orders" tabIndex={0}><table><thead><tr><th scope="col">Order / customer</th><th scope="col">Vehicle / services</th><th scope="col">Amount / payment</th><th scope="col">Processing</th><th scope="col">Documents / delivery</th><th scope="col">Details</th></tr></thead>
+                <tbody>{dashboard.orders.map(row => <tr key={row._id}><td><b>{row.reference}</b>{row.testCheckout && <small>Paystack test</small>}<small>{row.name} · {row.email}</small><small>Contact unverified</small></td>
+                  <td>{row.make} · {row.plate}<small>{row.services?.map(id => services.find(service => service.id === id)?.name ?? id).join(', ') || 'Insurance'}</small></td>
+                  <td><strong className="admin-amount">{money(row.total, true)}</strong><small>{row.paymentVerified ? 'Payment verified' : 'Payment unverified'}</small></td>
+                  <td><span className="admin-status" data-tone={orderStatusTone(row.status, row.paymentVerified)}>{orderStatus(row.status, row.paymentVerified)}</span></td>
+                  <td>{row.documentsCreated ? 'Documents created' : 'Awaiting documents'}<small>{row.delivery}</small></td>
+                  <td><button className="admin-control" type="button" aria-label={'Open order ' + row.reference} disabled={busy} onClick={() => perform(() => openOrder(row.reference))}>Open <ArrowRight size={14} aria-hidden="true" /></button></td>
+                </tr>)}</tbody></table></div>
+                : !loading && !error && (hasOrderFilters
+                  ? <EmptyState icon={Search} title="No matching orders" description="Try a different search, date range, or order status."
+                    action={{ label: 'Clear filters', onClick: () => { setSearch(''); changeFilters({ q: '', from: '', to: '', view: 'all' }); } }} />
+                  : <EmptyState icon={Receipt} title="No retail orders yet" description="Customer orders will appear here after they’re placed." />))}
+              {dashboard && dashboard.total > 0 && <div className="admin-pagination"><span>{dashboard.total} orders · Page {dashboard.page} of {Math.max(1, Math.ceil(dashboard.total / dashboard.pageSize))}</span>
+                <button type="button" disabled={dashboard.page <= 1} onClick={() => changeFilters({ page: dashboard.page - 1 })}>Previous</button>
+                <button type="button" disabled={dashboard.page * dashboard.pageSize >= dashboard.total} onClick={() => changeFilters({ page: dashboard.page + 1 })}>Next</button>
+              </div>}
+            </>}
+          </>}
+          {corporateView && allowed('orders:read') && <CorporateRegister onViewRetail={() => { changeFilters({ segment: 'b2c', view: 'all' }); setTab('orders'); }} />}
+          {tab === 'renewals' && allowed('orders:read') && <>
+            <div className="admin-filters admin-filter-bar">
+              <label>Expiry filter<select value={renewalBand} onChange={event => showRenewals(event.target.value as RenewalBand)}>
+                {Object.entries(renewalBands).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
+              </select></label>
+              {renewals && <button type="button" className="admin-control" onClick={() => showRenewals('unknown')}>Unknown expiry · {renewals.counts.unknown}</button>}
+            </div>
+            <p className="admin-source admin-filter-source">B2C issued documents · Africa/Lagos{renewals && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(renewals.refreshedAt)) + ' WAT'}</p>
+            {renewalsLoading && <p className="admin-source" role="status">Loading renewal records…</p>}
+            {renewalsError && <p className="form-error" role="alert">{renewalsError}</p>}
+            {renewals && <>
+              {renewals.rows.length ? <div className="admin-table" role="region" aria-label="Retail renewal register" tabIndex={0}><table>
+                <thead><tr><th scope="col">Vehicle</th><th scope="col">Document</th><th scope="col">Expiry date</th><th scope="col">Days remaining</th><th scope="col">Status</th><th scope="col">Source</th></tr></thead>
+                <tbody>{renewals.rows.map((row, index) => {
+                  const status = renewalStatus(row.daysRemaining);
+                  return <tr key={row.reference + '-' + index}>
+                    <td>{row.plate || 'Unlisted'}<small>{row.make}</small></td>
+                    <td>{documentTypeName(row.documentType)}<small>{row.documentName}</small></td>
+                    <td>{row.expiryDate ?? '—'}</td>
+                    <td>{row.daysRemaining === null ? '—' : row.daysRemaining < 0 ? Math.abs(row.daysRemaining) + ' overdue' : row.daysRemaining}</td>
+                    <td><span className="admin-status" data-tone={status.tone}>{status.label}</span></td>
+                    <td><button type="button" className="admin-control" disabled={busy} onClick={() => perform(() => openOrder(row.reference))}>{row.reference}<ArrowRight size={14} aria-hidden="true" /></button></td>
+                  </tr>;
+                })}</tbody>
+              </table></div> : !renewalsLoading && <EmptyState icon={CalendarClock}
+                title={renewalBand === 'unknown' ? 'No documents with unknown expiry' : 'No renewals in this range'}
+                description={renewalBand === 'unknown' ? undefined : 'Try another expiry filter to check a different period.'} />}
+              {renewals.total > 0 && <div className="admin-pagination"><span>{renewals.total} documents · Page {renewals.page} of {Math.max(1, Math.ceil(renewals.total / renewals.pageSize))}</span>
+                <button type="button" disabled={renewalsLoading || renewals.page <= 1} onClick={() => setRenewalPage(renewals.page - 1)}>Previous</button>
+                <button type="button" disabled={renewalsLoading || renewals.page * renewals.pageSize >= renewals.total} onClick={() => setRenewalPage(renewals.page + 1)}>Next</button>
+              </div>}
+            </>}
+          </>}
+          {tab === 'overview' && !allowed('orders:read') && <EmptyState icon={ShieldCheck} title="Order metrics are restricted" description="Open a section available to your staff role from the workspace menu." />}
+          {tab === 'agent' && allowed('agent:sandbox') && <AdminAgent />}
+          {tab === 'staff' && <section className="admin-panel"><h2>{session.bootstrap ? 'Create the first super admin' : 'Staff accounts'}</h2>
+            <form className="stacked-form" onSubmit={saveStaff}><label>Full name<input name="name" minLength={2} maxLength={100} required /></label><label>Staff email<input name="email" type="email" required /></label>
+              {!session.bootstrap && <label>Role<select name="role">{staffRoles.filter(role => role !== 'super-admin').map(role => <option value={role} key={role}>{staffRoleLabels[role]}</option>)}<option value="super-admin">Super admin</option></select></label>}
+              <PasswordField label="Set an initial password" autoComplete="new-password" />
+              {session.bootstrap && <p className="admin-source">Creating the account retires the shared workspace login.</p>}
+              <button className="button button-small" disabled={busy}>Create staff account</button>
+            </form>
+            {accounts.map(account => <div className="admin-file" key={account._id}><strong>{account.name}</strong><p>{account.email} · {staffRoleLabels[account.role]} · {account.active ? 'Active' : 'Disabled'}</p>
+              {account._id !== session.id && account._id !== 'initial-super-admin' && <button className="text-link" type="button" disabled={busy} onClick={() => {
+                if (window.confirm((account.active ? 'Disable ' : 'Enable ') + account.name + '?')) void perform(async () => {
+                  await api('/staff', json('PATCH', { id: account._id, active: !account.active }));
+                  setRevision(value => value + 1);
+                });
+              }}>{account.active ? 'Disable access' : 'Enable access'}</button>}
+            </div>)}
+          </section>}
+          {tab === 'enquiries' && leads && (leads.length ? <div className="admin-leads">{leads.map(lead => <article key={lead._id}><h3>{lead.company || lead.name}</h3><p>{lead.kind} · {lead.email} · {lead.phone}</p><p>{lead.documents?.join(', ')}</p><p className="lead-message">{lead.message}</p><ArchiveStatus record={lead} />
+            <select aria-label="Enquiry status" value={lead.status} disabled={busy} onChange={event => {
+              const status = event.target.value;
+              void perform(async () => { await api('/enquiries', json('PATCH', { id: lead._id, status })); setRevision(value => value + 1); });
+            }}><option value="new">New</option><option value="contacted">Contacted</option><option value="resolved">Resolved</option></select>
+          </article>)}</div> : !loading && !error && <EmptyState icon={MessageSquareText} title="No enquiries yet" description="Enquiries assigned to your scope will appear here." />)}
+          {tab === 'notifications' && jobs && (jobs.length ? <div className="admin-leads">{jobs.map(job => <article key={job.key}><h3>{job.subject}</h3><p>{job.lastError || 'Queued for delivery'}</p><small>{job.attempts} delivery attempts</small></article>)}</div>
+            : !loading && !error && <EmptyState icon={Bell} title="No pending notifications" />)}
+        </main>
+      </div>}
+    {error && <div className="admin-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
+    {active && session && <OrderDialog key={active.reference} order={active} session={session} onClose={() => setActive(null)} onChange={async order => { await openOrder(order.reference); setRevision(value => value + 1); }} />}
+  </div>;
 }

@@ -1,28 +1,34 @@
+import { requireStaff } from '@/lib/staff';
 import { NextResponse } from 'next/server';
-import { admin, db, failure, sameOrigin } from '@/lib/server';
+import { db, failure, hash, randomToken, sameOrigin } from '@/lib/server';
 import { download, upload, type StoredFile } from '@/lib/files';
 import { statuses, statusLabels, type UploadKind } from '@/lib/catalog';
 import { queue } from '@/lib/notifications';
 import { issuanceStatuses } from '@/lib/cancellation';
 import { refundPausesFulfillment } from '@/lib/refunds';
-export async function GET() {
+import { retailOrders } from '@/lib/admin-orders';
+import { releasedDocuments, type OrderDocument } from '@/lib/document-release';
+export async function GET(request: Request) {
   try {
-    await admin();
-    const orders = await (await db()).collection('orders').find({ reference: { $type: 'string' } }, {
+    await requireStaff('orders:read');
+    const reference = new URL(request.url).searchParams.get('reference');
+    const orders = await (await db()).collection('orders').find({ ...retailOrders, ...(reference && { reference }) }, {
       projection: {
         accessTokenHash: 0,
         consent: 0
       }
     }).sort({
       createdAt: -1
-    }).limit(200).toArray();
+    }).limit(reference ? 1 : 200).toArray();
     return NextResponse.json(orders.map(o => ({
       ...o,
-      uploads: (o.uploads as (StoredFile & { documentType?: UploadKind })[]).map(file => ({
+      uploads: ((o.uploads ?? []) as (StoredFile & { documentType?: UploadKind })[]).map(file => ({
         ...download(file),
         documentType: file.documentType
       })),
-      documents: (o.documents as StoredFile[]).map(download)
+      documents: ((o.documents ?? []) as OrderDocument[]).map(file => ({
+        ...download(file), id: file.id ?? hash(file.publicId), review: file.review, release: file.release, renewal: file.renewal
+      }))
     })), {
       headers: {
         'Cache-Control': 'no-store'
@@ -35,7 +41,7 @@ export async function GET() {
 export async function PATCH(request: Request) {
   try {
     sameOrigin(request);
-    await admin();
+    const staff = await requireStaff('orders:write');
     const length = Number(request.headers.get('content-length'));
     if (!length || length > 11 * 1024 * 1024) throw new Error('Files must be smaller than 10 MB.');
     const form = await request.formData();
@@ -45,19 +51,21 @@ export async function PATCH(request: Request) {
     const database = await db();
     const orders = database.collection('orders');
     const order = await orders.findOne({
-      reference
+      ...retailOrders, reference
     });
     if (!order) throw new Error('Order not found');
     if (order.status === 'cancelled') return NextResponse.json({ error: 'This order has been cancelled.' }, { status: 409 });
-    if (order.status === 'payment_pending') throw new Error('Only paid orders can be processed.');
+    if (order.status === 'payment_pending' || !order.paidAt || !order.paystackTransactionId) throw new Error('Only orders with verified payment can be processed.');
     if (refundPausesFulfillment(order.refund, order.total)) {
       return NextResponse.json({ error: 'Fulfillment is paused for this refund.' }, { status: 409 });
     }
     if (order.status === 'completed' && status !== 'completed') return NextResponse.json({ error: 'Completed orders cannot return to fulfillment.' }, { status: 409 });
     const file = form.get('file');
-    const documents: StoredFile[] = [...order.documents];
+    const documents: OrderDocument[] = [...(order.documents ?? [])];
     const hasFile = file instanceof File && file.size > 0;
-    if (['soft_copies_ready', 'completed'].includes(status) && !documents.length && !hasFile) throw new Error('Upload the completed documents before this status transition.');
+    if (issuanceStatuses.includes(status) && !releasedDocuments(documents, order.email).length) {
+      return NextResponse.json({ error: 'A document version must be approved and released before this status update. Upload it while the order is in processing.' }, { status: 409 });
+    }
     if (order.insurance && !order.services.length && ['out_for_delivery', 'ready_for_collection'].includes(status)) {
       throw new Error('Insurance-only orders are fulfilled digitally.');
     }
@@ -76,7 +84,7 @@ export async function PATCH(request: Request) {
       documentsCreatedAt = marked.documentsCreatedAt;
       revision = marked.fulfillmentRevision;
     }
-    if (hasFile) documents.push(await upload(file));
+    if (hasFile) documents.push({ ...await upload(file), id: randomToken(), uploadedAt: new Date(), uploadedBy: staff.id });
     if (!documentsCreatedAt && (documents.length || issuanceStatuses.includes(status))) documentsCreatedAt = new Date();
     const result = await orders.updateOne({
       _id: order._id,
@@ -93,12 +101,13 @@ export async function PATCH(request: Request) {
       $push: {
         history: {
           status,
-          at: new Date()
+          at: new Date(),
+          by: staff.id
         }
       }
     } as never);
     if (!result.matchedCount) return NextResponse.json({ error: 'This order changed. Refresh and try again.' }, { status: 409 });
-    if (!order.testCheckout) await queue(`status-${reference}-${status}-${documents.length}`, order.channel === 'whatsapp' ? '' : order.email, `SureWay: ${statusLabels[status]} · ${reference}`, `Hello ${order.name},\n\nYour order ${reference} is now: ${statusLabels[status]}.\n${status === 'ready_for_collection' ? 'Our team will contact you with the collection location.' : ''}\nTrack your order at ${process.env.APP_URL}.`, order.channel === 'email' ? undefined : order.phone, documents);
+    if (!order.testCheckout && status !== order.status) await queue(`status-${reference}-${status}-${documents.length}`, order.channel === 'whatsapp' ? '' : order.email, `SureWay: ${statusLabels[status]} · ${reference}`, `Hello ${order.name},\n\nYour order ${reference} is now: ${statusLabels[status]}.\n${status === 'ready_for_collection' ? 'Our team will contact you with the collection location.' : ''}\nTrack your order at ${process.env.APP_URL}.`, order.channel === 'email' ? undefined : order.phone);
     return NextResponse.json({
       ok: true
     });

@@ -1,0 +1,47 @@
+import { z } from 'zod';
+import { requireStaff } from '@/lib/staff';
+import { failure, limit, sameOrigin } from '@/lib/server';
+import { answerOperationsQuestion, operationsAgentConfig } from '@/lib/openai-operations';
+
+const input = z.strictObject({
+  question: z.string().trim().min(1).max(500).refine(text =>
+    !/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}|\bSW-[A-F0-9]{16}\b|\bsk-[A-Za-z0-9_-]{12,}/i.test(text),
+  'Use a synthetic question without email addresses, live order references or API keys.')
+});
+const headers = { 'Cache-Control': 'no-store' };
+
+export async function GET() {
+  try {
+    await requireStaff('agent:sandbox');
+    const config = operationsAgentConfig();
+    return Response.json({ enabled: !!config, model: config?.model ?? null }, { headers });
+  } catch (error) {
+    return failure(error);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    sameOrigin(request);
+    const staff = await requireStaff('agent:sandbox');
+    const config = operationsAgentConfig();
+    if (!config) return Response.json({ error: 'The OpenAI sandbox is disabled or not configured.' }, { status: 503, headers });
+    const length = Number(request.headers.get('content-length'));
+    if (length > 4096) return Response.json({ error: 'Question is too long.' }, { status: 413, headers });
+    await limit(request, 'agent-sandbox-' + staff.id, 5);
+    const body = await request.text();
+    if (Buffer.byteLength(body) > 4096) return Response.json({ error: 'Question is too long.' }, { status: 413, headers });
+    const parsed = input.safeParse(JSON.parse(body));
+    if (!parsed.success) return Response.json({ error: parsed.error.issues[0].message }, { status: 400, headers });
+    try {
+      const result = await answerOperationsQuestion(parsed.data.question, config);
+      console.info('agent_sandbox_run', { actor: staff.id, model: config.model, usage: result.usage, outcome: 'completed' });
+      return Response.json(result, { headers });
+    } catch {
+      console.warn('agent_sandbox_run', { actor: staff.id, model: config.model, outcome: 'failed' });
+      return Response.json({ error: 'OpenAI could not complete the sandbox run. Check the project key and model access.' }, { status: 502, headers });
+    }
+  } catch (error) {
+    return failure(error);
+  }
+}

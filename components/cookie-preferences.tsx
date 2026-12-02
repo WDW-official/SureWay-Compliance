@@ -47,11 +47,11 @@ export default function CookiePreferences() {
 
   return <>
     {choice === null && <aside className="cookie-banner" aria-label="Cookie preferences">
-      <p><strong>Your cookie choices</strong><br />Essential storage supports features like your cart. You can choose whether to allow optional cookies.</p>
+      <p><strong>Your cookie choices</strong><br />Optional cookies are off unless you allow them.</p>
       <div className="cookie-actions">
         <button className="button" type="button" onClick={() => save(accepted)}>Accept optional</button>
         <button className="button" type="button" onClick={() => save(rejected)}>Reject optional</button>
-        <CookieSettingsButton label="Manage preferences" />
+        <CookieSettingsButton label="Manage" />
       </div>
     </aside>}
     <dialog ref={settings} className="modal cookie-dialog" aria-labelledby="cookie-settings-title">

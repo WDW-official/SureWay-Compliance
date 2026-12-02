@@ -1,0 +1,45 @@
+# SureWay admin spreadsheet audit
+
+The application uses Next.js App Router and React. The server uses Next.js route handlers and the MongoDB driver. Staff sign in with an individual account, receive a signed HTTP-only cookie, and have permissions checked again on each admin request. The existing Google Drive OAuth integration archives submissions. Its folder and credentials are separate from the corporate spreadsheet integration.
+
+The v0.2 dashboard specification names **Google Sheets** for approved corporate working registers. It keeps **MongoDB** authoritative for retail orders and verified payments. The B2C workbook is intended to receive a future projection from the app. The specification lists business fields and prospective tabs, but supplies no live workbook IDs, exact headers, tab IDs, or status values. Searches of the connected Drive account did not establish a matching register. The mapping below names business fields where relevant. Confirm the exact sheet headers against the approved workbook before activation.
+
+| Admin module | Current source | Worksheet and business fields | Gap and implementation |
+| --- | --- | --- | --- |
+| Overview | MongoDB orders and issued retail documents | Corporate current-document register for verified renewal and expiry counts | Corporate summary counts come from the selected client's validated register. Existing retail order counts continue to come from MongoDB. General approvals have no confirmed source. |
+| B2C Operations | MongoDB orders, Paystack verification, order uploads and QA versions | Proposed B2C Customer Register, Master Vehicle Register, Document Register and Orders & History. Stable IDs, verified contact, vehicle, services, payment, fulfilment, expiry, delivery and verified zone | Retain current dashboard source. Publishing to the B2C workbook depends on approved schemas, persistent customer/vehicle identities and a separate write workflow. |
+| B2B Operations and Renewals | MongoDB fleet enquiries are leads. No corporate fleet projection. B2C renewals have a MongoDB endpoint. | Approved client Google Sheet. For the current-document projection, stable vehicle ID, stable document ID, document type and expiry field. Map plate, vehicle name, division, location and version status if supported. Client ID comes from approved configuration. | Read-only per-client projection with scoped access, row links, expiry bands, search, pagination and persistent sync status. A separate fleet master, total fleet size and workbook layout beyond the current-document projection require source verification. |
+| Finance & Accounts | Order and refund data from MongoDB and Paystack | Specification describes a cost/invoice summary and approved income and expenditure records. Business fields include date, reference, client/order, category, currency, amount, evidence and status. | No confirmed finance worksheet or complete ledger. No spreadsheet-derived receipts, invoice balances or margins. |
+| Document Management | Authorized order detail, Cloudinary files and Google Drive archive | Corporate register source rows. Separate storage roots and document links require approved mapping and permissions. | Links to the authorized register and source row. Existing document release and access rules remain authoritative. |
+| Vendor Management | No vendor or procurement model | No verified worksheet. Specification calls for vendor identity, validated contacts, document coverage, zones, approved rates and availability. | Confirm the source and ownership before exposing vendor data. |
+| Quality Assurance | MongoDB document versions, staff review decisions and release metadata | No verified QA worksheet. | Keep existing QA actions in the app. Register validation issues help check spreadsheet data without altering document review or release. |
+| Approvals | Existing document review and release controls. No general approval queue. | No verified worksheet. Proposed records include exact action, record, evidence, reviewer, deadline and decision. | Keep application authorization for existing actions. General approvals need a separate verified workflow. |
+| Marketing | Deferred in the specification | No verified worksheet. | No operational data access added. |
+| Enquiries, notifications, staff and AI | MongoDB, provider jobs, staff sessions and the existing local AI sandbox | No applicable worksheet. | Keep the existing services and sources. |
+
+## Connect an approved corporate register
+
+1. Enable the Google Sheets API in the Google Cloud project. Use a dedicated service account and share each approved corporate workbook with it as a **Viewer**. Do not make workbooks public. Staff who open source links also need their own Google access.
+2. Set server-only `GOOGLE_SHEETS_CLIENT_EMAIL` and `GOOGLE_SHEETS_PRIVATE_KEY` in the deployment environment. The key accepts PEM line breaks or escaped newlines. Keep these separate from the existing Drive archive credentials. The Sheets token requests only the [read-only spreadsheet scope](https://developers.google.com/workspace/sheets/api/reference/rest/v4/spreadsheets.values/batchGetByDataFilter).
+3. Set `GOOGLE_SHEETS_CORPORATE_REGISTERS` to a JSON array. Each element configures one approved client workbook and its current-document projection. The default empty array leaves every register disconnected.
+
+| Configuration key | Value to verify |
+| --- | --- |
+| `clientId`, `name` | Stable SureWay client identifier and approved display name. Client identifiers and workbook IDs must each be unique. |
+| `spreadsheetId`, `sheetId`, `headerRow` | Workbook ID from its URL, numeric tab ID from `gid`, and one-based row number containing the verified headers. The reader uses the stable tab ID. |
+| `staffIds` | Staff record IDs with explicit access. An empty list gives access only to real super-admin accounts. Other staff also need order-read permission. |
+| `columns` | Map `vehicleId`, `documentId`, `documentType`, and `expiry` to exact header text. Optional keys are `plate`, `vehicle`, `division`, and `location`. These JSON keys are application fields. Use workbook headers verified by the operator as their values. |
+| `versions` | Use `{"mode":"current-only"}` when the worksheet is confirmed to contain only current expiring documents. Otherwise use `{"mode":"status-column","header":"<exact header>","values":{...}}` and map the actual status labels to `current`, `superseded`, or `no-expiry`. |
+| `dateOrder` | Optional `DMY` or `MDY` for the workbook's verified text date convention. Native Sheets dates and ISO date text work without this setting. |
+
+Use one row per document, with document and vehicle IDs stored as plain text and stable across row reordering. Use a consistent document type per vehicle and document type combination. This version supports one document worksheet per client, up to 5,000 data rows. A workbook with repeated blocks, separate division tabs, or one expiry column per permit needs its layout verified before adapting it. Row links identify source locations. IDs identify records. Vehicle totals count distinct vehicle IDs among the displayed register's current expiring documents. They do not include vehicles with no tracked documents.
+
+## Sync and checks
+
+- Admin → B2B operations and the B2B Overview view use the same register. Each displays the selected client's counts and rows. The cards filter the current register by expiry status. Search, date and location filters scope counts and records.
+- The reader refreshes when an administrator opens an out-of-date register, and rechecks while the page is open. `GOOGLE_SHEETS_REFRESH_MINUTES` defaults to 15. **Refresh register** attempts a manual refresh. A 30-second per-register cooldown and MongoDB lease coalesce concurrent requests and limit repeated calls. There is no scheduled job or webhook.
+- MongoDB holds a replaceable validated projection with the last successful sync, last attempt and error. It avoids copying the entire workbook. A transient failure keeps the prior projection with a stale notice. A Google access rejection hides cached records until access succeeds again. Changed source or column configuration uses a new cache key. The integration never changes workbook data.
+- Blank or invalid expiry dates stay in the unknown queue. Exact duplicates count once. Conflicting current versions are excluded and flagged. Status mappings determine which versions count. Expiry is measured by the Africa/Lagos calendar.
+- For live acceptance, connect an approved workbook, reconcile the dashboard counts against the worksheet, test assigned and unassigned accounts, correct a validation issue in Sheets, and confirm a refresh reflects the correction. Verify the row link opens for a staff member with Google access.
+
+Run the projection checks with `npm test`. Run the server-only provider, cache and route checks with `node --conditions=react-server --import tsx --test tests/corporate-register-server.cases.ts`. These tests use fixtures and never call Google or the live MongoDB instance.

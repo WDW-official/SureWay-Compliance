@@ -48,7 +48,8 @@ async function deliver(key: string) {
   });
   if (!job) return;
   try {
-    const documents = (job.files as StoredFile[]).map(download);
+    // Older fulfilment jobs may predate explicit QA and release.
+    const documents = key.startsWith('status-') ? [] : (job.files as StoredFile[]).map(download);
     const body = job.text + (documents.length ? '\n\nYour documents (links expire in 24 hours):\n' + documents.map(f => `${f.name}: ${f.url}`).join('\n') : '');
     const errors: string[] = [];
     if (!job.emailSent) {

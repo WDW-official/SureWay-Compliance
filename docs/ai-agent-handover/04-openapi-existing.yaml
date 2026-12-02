@@ -1,0 +1,1924 @@
+---
+openapi: 3.0.3
+info:
+  title: SureWay Compliance existing API
+  version: 1.0.0
+  description: Source-observed contracts only. No deployment health or integration
+    permissions implied. Admin and provider routes appear for documentation and are
+    not approved external agent tools.
+servers:
+- url: "/"
+  description: Configure the approved deployment origin separately.
+paths:
+  "/api/config":
+    get:
+      operationId: getConfig
+      summary: Get checkout readiness flags
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Config"
+      x-source: app/api/config/route.ts#GET
+  "/api/orders":
+    post:
+      operationId: createOrder
+      summary: Validate and save a retail order
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      x-rate-limit-per-ip-per-minute: 8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/OrderCreate"
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/OrderCreated"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: The quoted total differs from server pricing.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/orders/route.ts#POST
+  "/api/uploads":
+    post:
+      operationId: uploadSupportingFile
+      summary: Upload an authenticated supporting file
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      - name: Content-Length
+        in: header
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 11534336
+        description: Multipart envelope length in bytes. File itself is limited to
+          10 MiB.
+      x-rate-limit-per-ip-per-minute: 15
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+              required:
+              - file
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/UploadResult"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/uploads/route.ts#POST
+  "/api/orders/track":
+    post:
+      operationId: trackOrder
+      summary: Look up an order with matching reference and email
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      x-rate-limit-per-ip-per-minute: 10
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/TrackInput"
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Tracking"
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+              description: Responses carrying private data are marked no-store.
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: No matching order was found.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/orders/track/route.ts#POST
+  "/api/orders/cancel":
+    post:
+      operationId: cancelOrder
+      summary: Cancel an eligible order
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      x-rate-limit-per-ip-per-minute: 8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/CancelInput"
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Cancellation"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: No matching order was found.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: The order no longer meets cancellation criteria.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/orders/cancel/route.ts#POST
+  "/api/enquiries":
+    post:
+      operationId: createEnquiry
+      summary: Save a fleet, registration or support enquiry
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      x-rate-limit-per-ip-per-minute: 5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/EnquiryCreate"
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Received"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/enquiries/route.ts#POST
+  "/api/payments/initialize":
+    post:
+      operationId: initializePayment
+      summary: Initialize a hosted Paystack checkout
+      description: Requires order access token and matching checkout mode.
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      x-rate-limit-per-ip-per-minute: 8
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/PaymentInput"
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/PaymentLink"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/payments/initialize/route.ts#POST
+  "/api/payments/verify":
+    get:
+      operationId: verifyPayment
+      summary: Verify and potentially settle a Paystack transaction
+      description: This GET may update MongoDB and queue notifications; it is not
+        a read-only agent tool.
+      parameters:
+      - name: reference
+        in: query
+        required: true
+        schema:
+          type: string
+          pattern: "^SW-[A-F0-9]{16}$"
+          example: SW-0000000000000001
+      x-rate-limit-per-ip-per-minute: 12
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Settlement"
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+              description: Responses carrying private data are marked no-store.
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/payments/verify/route.ts#GET
+  "/api/payments/webhook":
+    post:
+      operationId: receivePaystackWebhook
+      summary: Handle signed Paystack events
+      security:
+      - PaystackSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                event:
+                  type: string
+                data:
+                  type: object
+                  additionalProperties: true
+              required: []
+              description: Raw body is authenticated before JSON parsing. Only charge.success
+                is applied.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Received"
+        '401':
+          description: Invalid signature.
+        '500':
+          description: Parse or settlement failed.
+        '503':
+          description: Paystack key unavailable.
+      x-source: app/api/payments/webhook/route.ts#POST
+  "/api/admin/login":
+    post:
+      operationId: adminLogin
+      summary: Create a shared-password administrative session
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      x-rate-limit-per-ip-per-minute: 5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/Login"
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Ok"
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Signed application admin session, HttpOnly and SameSite
+                Strict, Secure in production.
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/login/route.ts#POST
+  "/api/admin/logout":
+    post:
+      operationId: adminLogout
+      summary: Delete the staff session cookie
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Ok"
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
+              description: Expires the browser session cookie.
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/logout/route.ts#POST
+  "/api/admin/orders":
+    get:
+      operationId: listAdminOrders
+      summary: List up to 200 recent orders with string references
+      description: Fixed limit, no filters or pagination.
+      security:
+      - AdminCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  "$ref": "#/components/schemas/AdminOrder"
+                maxItems: 200
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+              description: Responses carrying private data are marked no-store.
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/orders/route.ts#GET
+    patch:
+      operationId: updateAdminOrder
+      summary: Update order fulfilment and optionally upload completed files
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      - name: Content-Length
+        in: header
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 11534336
+        description: Multipart envelope length in bytes. File itself is limited to
+          10 MiB.
+      security:
+      - AdminCookie: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                reference:
+                  type: string
+                status:
+                  type: string
+                  enum:
+                  - processing
+                  - soft_copies_ready
+                  - ready_for_collection
+                  - out_for_delivery
+                  - completed
+                file:
+                  type: string
+                  format: binary
+              required:
+              - reference
+              - status
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Ok"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: Order is cancelled, terminal, refund-paused or concurrently
+            modified.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/orders/route.ts#PATCH
+  "/api/admin/orders/documents-created":
+    post:
+      operationId: markDocumentsCreated
+      summary: Record creation of requested order documents
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      security:
+      - AdminCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reference:
+                  type: string
+              required:
+              - reference
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  documentsCreatedAt:
+                    type: string
+                    format: date-time
+                required:
+                - documentsCreatedAt
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: No eligible order or existing creation marker.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/orders/documents-created/route.ts#POST
+  "/api/admin/orders/refund":
+    post:
+      operationId: manageRefund
+      summary: Submit or refresh an exceptional Paystack refund
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      security:
+      - AdminCookie: []
+      x-rate-limit-per-ip-per-minute: 12
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              "$ref": "#/components/schemas/RefundInput"
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RefundResult"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '404':
+          description: Order reference not found.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '409':
+          description: Order, refund, provider match or checkout state is incompatible.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '502':
+          description: Provider submission could not be confirmed. Refund remains
+            reserved.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/RefundUncertain"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/orders/refund/route.ts#POST
+  "/api/admin/enquiries":
+    get:
+      operationId: listAdminEnquiries
+      summary: List recent enquiries and unfinished communication jobs
+      description: 200 latest enquiries; at most 100 unfinished notification jobs.
+        No paging.
+      security:
+      - AdminCookie: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/AdminEnquiries"
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+              description: Responses carrying private data are marked no-store.
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/enquiries/route.ts#GET
+    patch:
+      operationId: updateEnquiryStatus
+      summary: Set an enquiry status
+      parameters:
+      - name: Origin
+        in: header
+        required: true
+        schema:
+          type: string
+        description: Must exactly match the origin configured by APP_URL or the request
+          URL origin when unset. This does not authenticate an agent.
+      security:
+      - AdminCookie: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                id:
+                  type: string
+                  pattern: "^[a-fA-F0-9]{24}$"
+                status:
+                  type: string
+                  enum:
+                  - new
+                  - contacted
+                  - resolved
+              required:
+              - id
+              - status
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Ok"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Unauthorized.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/admin/enquiries/route.ts#PATCH
+  "/api/jobs/notifications":
+    post:
+      operationId: runNotificationJobs
+      summary: Run one archive submission and queued notifications
+      security:
+      - CronBearer: []
+      responses:
+        '200':
+          description: Successful response
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/WorkerResult"
+        '400':
+          description: Invalid request or a caught application/provider error.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+        '401':
+          description: Missing or invalid job bearer token.
+        '503':
+          description: Required configuration or service setup is unavailable.
+          content:
+            application/json:
+              schema:
+                "$ref": "#/components/schemas/Error"
+      x-source: app/api/jobs/notifications/route.ts#POST
+  "/api/whatsapp/webhook":
+    get:
+      operationId: verifyWhatsAppWebhook
+      summary: Complete Meta challenge verification
+      parameters:
+      - name: hub.mode
+        in: query
+        required: true
+        schema:
+          type: string
+          enum:
+          - subscribe
+      - name: hub.challenge
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      security:
+      - MetaVerifyToken: []
+      responses:
+        '200':
+          description: Challenge echoed as plain text.
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                example: no-store
+              description: Responses carrying private data are marked no-store.
+          content:
+            text/plain:
+              schema:
+                type: string
+        '400':
+          description: Challenge missing.
+        '403':
+          description: Mode or verification token rejected.
+        '503':
+          description: Verification token not configured.
+      x-source: app/api/whatsapp/webhook/route.ts#GET
+    post:
+      operationId: acceptWhatsAppWebhook
+      summary: Authenticate and acknowledge signed Meta events
+      security:
+      - MetaSignature: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              description: Typically provider JSON. Handler signs raw bytes and performs
+                no schema parsing.
+              type: object
+              additionalProperties: true
+      responses:
+        '200':
+          description: Accepted
+        '401':
+          description: Missing or invalid signature.
+        '503':
+          description: App secret not configured.
+      x-source: app/api/whatsapp/webhook/route.ts#POST
+components:
+  securitySchemes:
+    AdminCookie:
+      type: apiKey
+      in: cookie
+      name: sureway-admin
+    CronBearer:
+      type: http
+      scheme: bearer
+      description: Scheduled worker secret. No agent use.
+    PaystackSignature:
+      type: apiKey
+      in: header
+      name: x-paystack-signature
+      description: Raw-body HMAC-SHA512.
+    MetaVerifyToken:
+      type: apiKey
+      in: query
+      name: hub.verify_token
+    MetaSignature:
+      type: apiKey
+      in: header
+      name: x-hub-signature-256
+      description: Raw-body HMAC-SHA256 prefixed sha256=.
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+      required:
+      - error
+    Ok:
+      type: object
+      properties:
+        ok:
+          type: boolean
+          enum:
+          - true
+      required:
+      - ok
+    Received:
+      type: object
+      properties:
+        received:
+          type: boolean
+          enum:
+          - true
+      required:
+      - received
+    Config:
+      type: object
+      properties:
+        demo:
+          type: boolean
+        testCheckout:
+          type: boolean
+      required:
+      - demo
+      - testCheckout
+    Download:
+      type: object
+      properties:
+        name:
+          type: string
+        url:
+          type: string
+          format: uri
+      required:
+      - name
+      - url
+    OrderCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          example: customer@example.invalid
+        phone:
+          type: string
+          minLength: 10
+          maxLength: 20
+          description: 10–15 digits after removing accepted punctuation.
+        services:
+          type: array
+          items:
+            type: string
+            enum:
+            - vehicle-licence
+            - roadworthiness
+            - proof-of-ownership
+            - hackney
+            - tint
+            - cmr
+            - heavy-duty-permit
+            - speed-limiter
+          maxItems: 8
+        vehicleType:
+          type: string
+          enum:
+          - Car
+          - SUV
+          - Pickup
+          - Truck / van
+          - Bus
+          - Other / not sure
+        insurance:
+          oneOf:
+          - type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                - third-party
+            required:
+            - kind
+          - type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                - comprehensive
+              vehicleValue:
+                type: number
+                minimum: 0
+                exclusiveMinimum: true
+                description: Positive quoteable value with no more than two decimal
+                  places.
+            required:
+            - kind
+            - vehicleValue
+        requests:
+          type: object
+          properties:
+            cmr:
+              type: string
+              enum:
+              - new
+              - renewal
+            tint:
+              type: string
+              enum:
+              - new
+              - renewal
+          required: []
+        make:
+          type: string
+          minLength: 2
+          maxLength: 100
+        plate:
+          type: string
+          minLength: 3
+          maxLength: 30
+        delivery:
+          type: string
+          enum:
+          - delivery
+          - collection
+        address:
+          type: string
+          maxLength: 500
+        channel:
+          type: string
+          enum:
+          - email
+          - whatsapp
+          - both
+        documentsBelongToVehicle:
+          type: boolean
+        quotedTotalKobo:
+          type: integer
+          minimum: 1
+        uploads:
+          type: array
+          items:
+            type: object
+            properties:
+              token:
+                type: string
+                minLength: 1
+                maxLength: 1500
+              documentType:
+                type: string
+                enum:
+                - vehicle-licence
+                - proof-of-ownership
+                - other
+            required:
+            - token
+            - documentType
+          maxItems: 10
+        consent:
+          type: boolean
+          enum:
+          - true
+      required:
+      - name
+      - email
+      - phone
+      - services
+      - vehicleType
+      - make
+      - plate
+      - delivery
+      - channel
+      - quotedTotalKobo
+      - consent
+      description: Server also enforces eligibility, selected permit new/renewal choices
+        and evidence, same-vehicle attestation, conditional address, and total in
+        kobo.
+    OrderCreated:
+      type: object
+      properties:
+        reference:
+          type: string
+          pattern: "^SW-[A-F0-9]{16}$"
+          example: SW-0000000000000001
+        accessToken:
+          type: string
+          description: Opaque payment credential. Store privately.
+          writeOnly: false
+      required:
+      - reference
+      - accessToken
+    TrackInput:
+      type: object
+      properties:
+        reference:
+          type: string
+        email:
+          type: string
+      required:
+      - reference
+      - email
+    CancelInput:
+      type: object
+      properties:
+        reference:
+          type: string
+          description: Trimmed and uppercased before validation against ^SW-[A-F0-9]{16}$.
+        email:
+          type: string
+          format: email
+          description: Trimmed and lowercased.
+      required:
+      - reference
+      - email
+    Tracking:
+      type: object
+      properties:
+        reference:
+          type: string
+          pattern: "^SW-[A-F0-9]{16}$"
+          example: SW-0000000000000001
+        make:
+          type: string
+        plate:
+          type: string
+        status:
+          type: string
+          enum:
+          - payment_pending
+          - paid
+          - processing
+          - soft_copies_ready
+          - ready_for_collection
+          - out_for_delivery
+          - completed
+          - cancelled
+        total:
+          type: number
+        cancellableUntil:
+          type: string
+          format: date-time
+          nullable: true
+        refundStatus:
+          type: string
+          nullable: true
+          enum:
+          - review
+          - submitting
+          - pending
+          - processed
+          - failed
+          - needs-attention
+          - 
+        documents:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Download"
+      required:
+      - reference
+      - make
+      - plate
+      - status
+      - total
+      - cancellableUntil
+      - refundStatus
+      - documents
+    Cancellation:
+      type: object
+      properties:
+        status:
+          type: string
+          enum:
+          - cancelled
+        refundStatus:
+          type: string
+          nullable: true
+          enum:
+          - review
+          - submitting
+          - pending
+          - processed
+          - failed
+          - needs-attention
+          - 
+      required:
+      - status
+      - refundStatus
+    EnquiryCreate:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          example: customer@example.invalid
+        phone:
+          type: string
+          minLength: 10
+          maxLength: 20
+          description: 10–15 digits after removing accepted punctuation.
+        kind:
+          type: string
+          enum:
+          - fleet
+          - registration
+          - support
+        company:
+          type: string
+          maxLength: 150
+        fleetSize:
+          oneOf:
+          - type: integer
+            minimum: 1
+            maximum: 100000
+          - type: string
+            description: Coerced by the server to integer.
+        documents:
+          type: array
+          items:
+            type: string
+            maxLength: 100
+          maxItems: 10
+        message:
+          type: string
+          maxLength: 3000
+        consent:
+          type: boolean
+          enum:
+          - true
+      required:
+      - name
+      - email
+      - phone
+      - kind
+      - consent
+      description: Fleet requires company length ≥2 and a fleet size.
+    EnquiryRecord:
+      type: object
+      properties:
+        _id:
+          type: string
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          example: customer@example.invalid
+        phone:
+          type: string
+          minLength: 10
+          maxLength: 20
+          description: 10–15 digits after removing accepted punctuation.
+        kind:
+          type: string
+          enum:
+          - fleet
+          - registration
+          - support
+        company:
+          type: string
+          maxLength: 150
+        fleetSize:
+          oneOf:
+          - type: integer
+            minimum: 1
+            maximum: 100000
+          - type: string
+            description: Coerced by the server to integer.
+        documents:
+          type: array
+          items:
+            type: string
+            maxLength: 100
+          maxItems: 10
+        message:
+          type: string
+          maxLength: 3000
+        consent:
+          type: boolean
+          enum:
+          - true
+        status:
+          type: string
+          enum:
+          - new
+          - contacted
+          - resolved
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        submissionState:
+          type: string
+          enum:
+          - pending
+          - archived
+        submissionAttempts:
+          type: integer
+        submissionLockedUntil:
+          type: string
+          format: date-time
+        submissionError:
+          type: string
+        driveFolderId:
+          type: string
+        archivedAt:
+          type: string
+          format: date-time
+        driveFiles:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+            required:
+            - id
+            - name
+        archivedFileKeys:
+          type: array
+          items:
+            type: string
+      required:
+      - _id
+      - name
+      - email
+      - phone
+      - kind
+      - status
+      - createdAt
+    NotificationSummary:
+      type: object
+      properties:
+        _id:
+          type: string
+        key:
+          type: string
+        subject:
+          type: string
+        status:
+          type: string
+          enum:
+          - pending
+          - sending
+          - sent
+        lastError:
+          type: string
+        attempts:
+          type: integer
+      required:
+      - _id
+      - key
+      - subject
+      - status
+      - attempts
+    AdminEnquiries:
+      type: object
+      properties:
+        enquiries:
+          type: array
+          items:
+            "$ref": "#/components/schemas/EnquiryRecord"
+          maxItems: 200
+        notifications:
+          type: array
+          items:
+            "$ref": "#/components/schemas/NotificationSummary"
+          maxItems: 100
+      required:
+      - enquiries
+      - notifications
+    Login:
+      type: object
+      properties:
+        password:
+          type: string
+          format: password
+          writeOnly: true
+      required:
+      - password
+    UploadResult:
+      type: object
+      properties:
+        token:
+          type: string
+          description: Signed upload token, expires after approximately one hour.
+        name:
+          type: string
+      required:
+      - token
+      - name
+    PaymentInput:
+      type: object
+      properties:
+        reference:
+          type: string
+        accessToken:
+          type: string
+          writeOnly: true
+      required:
+      - reference
+      - accessToken
+    PaymentLink:
+      type: object
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+      required:
+      - authorizationUrl
+    Settlement:
+      type: object
+      properties:
+        reference:
+          type: string
+          pattern: "^SW-[A-F0-9]{16}$"
+          example: SW-0000000000000001
+        status:
+          type: string
+          enum:
+          - payment_pending
+          - paid
+          - processing
+          - soft_copies_ready
+          - ready_for_collection
+          - out_for_delivery
+          - completed
+          - cancelled
+      required:
+      - reference
+      - status
+    Refund:
+      type: object
+      properties:
+        reference:
+          type: string
+        reason:
+          type: string
+        amountKobo:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum:
+          - submitting
+          - pending
+          - processed
+          - failed
+          - needs-attention
+        requestedAt:
+          type: string
+          format: date-time
+        providerId:
+          type: integer
+        checkedAt:
+          type: string
+          format: date-time
+      required:
+      - reference
+      - reason
+      - amountKobo
+      - status
+      - requestedAt
+    RefundInput:
+      oneOf:
+      - type: object
+        properties:
+          action:
+            type: string
+            enum:
+            - refund
+          reference:
+            type: string
+            pattern: "^SW-[A-F0-9]{16}$"
+            example: SW-0000000000000001
+          reason:
+            type: string
+            minLength: 10
+            maxLength: 250
+          amountKobo:
+            type: integer
+            minimum: 1
+        required:
+        - action
+        - reference
+        - reason
+        - amountKobo
+      - type: object
+        properties:
+          action:
+            type: string
+            enum:
+            - refresh
+          reference:
+            type: string
+            pattern: "^SW-[A-F0-9]{16}$"
+            example: SW-0000000000000001
+        required:
+        - action
+        - reference
+    RefundResult:
+      type: object
+      properties:
+        refund:
+          "$ref": "#/components/schemas/Refund"
+      required:
+      - refund
+    RefundUncertain:
+      type: object
+      properties:
+        refund:
+          "$ref": "#/components/schemas/Refund"
+        error:
+          type: string
+      required:
+      - refund
+      - error
+    AdminOrder:
+      type: object
+      properties:
+        _id:
+          type: string
+        reference:
+          type: string
+          pattern: "^SW-[A-F0-9]{16}$"
+          example: SW-0000000000000001
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        email:
+          type: string
+          format: email
+          maxLength: 200
+          example: customer@example.invalid
+        phone:
+          type: string
+          minLength: 10
+          maxLength: 20
+          description: 10–15 digits after removing accepted punctuation.
+        services:
+          type: array
+          items:
+            type: string
+            enum:
+            - vehicle-licence
+            - roadworthiness
+            - proof-of-ownership
+            - hackney
+            - tint
+            - cmr
+            - heavy-duty-permit
+            - speed-limiter
+          maxItems: 8
+        vehicleType:
+          type: string
+          enum:
+          - Car
+          - SUV
+          - Pickup
+          - Truck / van
+          - Bus
+          - Other / not sure
+        insurance:
+          oneOf:
+          - type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                - third-party
+            required:
+            - kind
+          - type: object
+            properties:
+              kind:
+                type: string
+                enum:
+                - comprehensive
+              vehicleValue:
+                type: number
+                minimum: 0
+                exclusiveMinimum: true
+                description: Positive quoteable value with no more than two decimal
+                  places.
+            required:
+            - kind
+            - vehicleValue
+        requests:
+          type: object
+          properties:
+            cmr:
+              type: string
+              enum:
+              - new
+              - renewal
+            tint:
+              type: string
+              enum:
+              - new
+              - renewal
+          required: []
+        make:
+          type: string
+          minLength: 2
+          maxLength: 100
+        plate:
+          type: string
+          minLength: 3
+          maxLength: 30
+        delivery:
+          type: string
+          enum:
+          - delivery
+          - collection
+        address:
+          type: string
+          maxLength: 500
+        channel:
+          type: string
+          enum:
+          - email
+          - whatsapp
+          - both
+        documentsBelongToVehicle:
+          type: boolean
+        quotedTotalKobo:
+          type: integer
+          minimum: 1
+        pricing:
+          type: object
+          properties:
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  id:
+                    type: string
+                    enum:
+                    - vehicle-licence
+                    - roadworthiness
+                    - proof-of-ownership
+                    - hackney
+                    - tint
+                    - cmr
+                    - heavy-duty-permit
+                    - speed-limiter
+                  name:
+                    type: string
+                  fee:
+                    type: number
+                  charge:
+                    type: number
+                required:
+                - id
+                - name
+                - fee
+                - charge
+            documents:
+              type: number
+            charges:
+              type: number
+            premium:
+              type: number
+            vat:
+              type: number
+            shipping:
+              type: number
+            total:
+              type: number
+          required:
+          - items
+          - documents
+          - charges
+          - premium
+          - vat
+          - shipping
+          - total
+        total:
+          type: number
+        status:
+          type: string
+          enum:
+          - payment_pending
+          - paid
+          - processing
+          - soft_copies_ready
+          - ready_for_collection
+          - out_for_delivery
+          - completed
+          - cancelled
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        testCheckout:
+          type: boolean
+        paidAt:
+          type: string
+          format: date-time
+        paystackTransactionId:
+          type: string
+        cancelledAt:
+          type: string
+          format: date-time
+        documentsCreatedAt:
+          type: string
+          format: date-time
+        fulfillmentRevision:
+          type: integer
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              status:
+                type: string
+                enum:
+                - payment_pending
+                - paid
+                - processing
+                - soft_copies_ready
+                - ready_for_collection
+                - out_for_delivery
+                - completed
+                - cancelled
+              at:
+                type: string
+                format: date-time
+            required:
+            - status
+            - at
+        refund:
+          "$ref": "#/components/schemas/Refund"
+        documents:
+          type: array
+          items:
+            "$ref": "#/components/schemas/Download"
+        uploads:
+          type: array
+          items:
+            type: object
+            properties:
+              name:
+                type: string
+              url:
+                type: string
+                format: uri
+              documentType:
+                type: string
+                enum:
+                - vehicle-licence
+                - proof-of-ownership
+                - other
+            required:
+            - name
+            - url
+        submissionState:
+          type: string
+          enum:
+          - pending
+          - archived
+        submissionAttempts:
+          type: integer
+        submissionLockedUntil:
+          type: string
+          format: date-time
+        submissionError:
+          type: string
+        driveFolderId:
+          type: string
+        archivedAt:
+          type: string
+          format: date-time
+        driveFiles:
+          type: object
+          additionalProperties:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+            required:
+            - id
+            - name
+        archivedFileKeys:
+          type: array
+          items:
+            type: string
+      required:
+      - _id
+      - reference
+      - status
+      - documents
+      - uploads
+      description: Projection spreads the underlying record except accessTokenHash
+        and consent. Legacy fields may vary.
+    WorkerResult:
+      type: object
+      properties:
+        processed:
+          type: integer
+        failed:
+          type: integer
+        submissions:
+          type: object
+          properties:
+            processed:
+              type: integer
+            failed:
+              type: integer
+          required:
+          - processed
+          - failed
+      required:
+      - processed
+      - failed
+      - submissions

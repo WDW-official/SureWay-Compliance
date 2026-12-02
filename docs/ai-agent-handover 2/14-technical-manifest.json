@@ -1,0 +1,233 @@
+{
+  "package": "SureWay Compliance AI Agent Technical Integration Handover",
+  "version": "1.0.0",
+  "asOf": "2026-11-30",
+  "timezone": "Africa/Lagos",
+  "sourceSnapshot": {
+    "branch": "main",
+    "commit": "87f4a573e8ee1e98873a014c7f0f7b50a534672b",
+    "initialWorkingTree": "clean",
+    "scope": "Website repository only",
+    "readOnlySources": [
+      "app/api",
+      "app/admin/page.tsx",
+      "components/platform.tsx",
+      "lib",
+      "tests",
+      "package.json",
+      "next.config.ts",
+      "README.md",
+      "WORKFLOW-GAP-PLAN.md",
+      "VALIDATION.md",
+      ".env.example (names and field presence only)"
+    ]
+  },
+  "documents": [
+    {
+      "file": "00-README.md",
+      "version": "1.0.0",
+      "sha256": "79df2ddf4114c94e280225875511bce72ebf4636b743d1dfe6534d21689c9aa1"
+    },
+    {
+      "file": "01-platform-architecture.md",
+      "version": "1.0.0",
+      "sha256": "02b5f91b7db9ac6d04e3ce8e5e65ddbd8563a2db078f620a48b97db1b73b9d05"
+    },
+    {
+      "file": "02-database-schema-and-data-dictionary.md",
+      "version": "1.0.0",
+      "sha256": "f83f2b836449fce1a08639fd8db8911aa4395ac24091ccdbd9e8017ff31205c2"
+    },
+    {
+      "file": "03-api-endpoint-reference.md",
+      "version": "1.0.0",
+      "sha256": "c2cb3cf2e793e80aa818e2e83e32a3cbe87d47f75352b7afeaca1d20459821a0"
+    },
+    {
+      "file": "04-openapi-existing.yaml",
+      "version": "1.0.0",
+      "sha256": "2693321aa84273762a6678e02d33fabb6cf445decc30878ca96e7429adc2d2af"
+    },
+    {
+      "file": "05-business-workflows.md",
+      "version": "1.0.0",
+      "sha256": "b4257cc2c083ee0f3ebba896e3dfc6533c70bf0b146e367e8ae7b6e2884da22f"
+    },
+    {
+      "file": "06-customer-communication-integrations.md",
+      "version": "1.0.0",
+      "sha256": "82cb65b88609869e0cf8e0440582b9ddf754e45f656738c926b349bc23db30e5"
+    },
+    {
+      "file": "07-payment-and-financial-integrations.md",
+      "version": "1.0.0",
+      "sha256": "9ffc00564206d66e54c58a51063b6e86ef8c4fce4a17d3ab0f98d0352aae4738"
+    },
+    {
+      "file": "08-storage-and-email-integrations.md",
+      "version": "1.0.0",
+      "sha256": "49e824723dcbeae5216c40e33c82c8dbcca2f3f845da48a43912c79c80d75db4"
+    },
+    {
+      "file": "09-ai-agent-integration-specification.md",
+      "version": "1.0.0",
+      "sha256": "691094a1585065122fdaac1e517a4951f172b406d6d0266b535da7f70ea19bf0"
+    },
+    {
+      "file": "10-security-and-approval-controls.md",
+      "version": "1.0.0",
+      "sha256": "e1e42bc0f0e430b72336685f29daf27dafbf49e44b6abbf218c497eb6d7f9b8e"
+    },
+    {
+      "file": "11-testing-and-deployment-readiness.md",
+      "version": "1.0.0",
+      "sha256": "bed0b27e1d1f176ae073c9c923647f5891772212db7d5c6dea676362a9200e59"
+    },
+    {
+      "file": "12-integration-gap-analysis.md",
+      "version": "1.0.0",
+      "sha256": "d3036f18e120a8dd09ba4edfad95937aa28082c92bbccf886bfec04c9972f8ca"
+    },
+    {
+      "file": "13-agent-tool-registry.json",
+      "version": "1.0.0",
+      "sha256": "f92a0bb57e21b85d2fb2a4a499006238ed365d443e7cc2eea362f847cd080dcd"
+    },
+    {
+      "file": "14-technical-manifest.json",
+      "version": "1.0.0",
+      "note": "Self excluded from digest list."
+    },
+    {
+      "file": "15-executive-handover-summary.md",
+      "version": "1.0.0",
+      "sha256": "94e1d738a3dd91ed4d85021cfba68da7a4043e4cdc86e63d77d26bf39250632e"
+    }
+  ],
+  "dependencies": {
+    "application": {
+      "next": "^16.0.0",
+      "react": "^19.2.0",
+      "react-dom": "^19.2.0",
+      "mongodb": "^6.20.0",
+      "cloudinary": "^2.7.0",
+      "lucide-react": "^0.468.0",
+      "zod": "^4.1.0",
+      "server-only": "^0.0.1"
+    },
+    "development": {
+      "@tailwindcss/postcss": "^4.1.0",
+      "tailwindcss": "^4.1.0",
+      "typescript": "^5.9.0",
+      "@types/node": "^22.0.0",
+      "@types/react": "^19.2.0",
+      "@types/react-dom": "^19.2.0",
+      "tsx": "^4.20.0"
+    },
+    "providers": [
+      {
+        "name": "Paystack",
+        "status": "implemented in source; account unverified",
+        "source": [
+          "lib/paystack.ts",
+          "app/api/payments",
+          "app/api/admin/orders/refund/route.ts"
+        ]
+      },
+      {
+        "name": "Cloudinary",
+        "status": "implemented in source; account unverified",
+        "source": [
+          "lib/files.ts"
+        ]
+      },
+      {
+        "name": "Google Drive API v3 and OAuth",
+        "status": "implemented in source and mocked tests; account and root unverified",
+        "source": [
+          "lib/drive-client.ts",
+          "lib/submissions.ts",
+          "tests/drive.test.ts"
+        ]
+      },
+      {
+        "name": "Resend",
+        "status": "implemented in source; delivery unverified",
+        "source": [
+          "lib/notifications.ts"
+        ]
+      },
+      {
+        "name": "Meta WhatsApp Cloud API v23.0",
+        "status": "outbound templates implemented; incoming signature gate only; 194 and 192 mapping unverified",
+        "source": [
+          "lib/notifications.ts",
+          "app/api/whatsapp/webhook/route.ts"
+        ]
+      },
+      {
+        "name": "ElevenLabs, WhatsApp Calling, Dropbox, Gmail",
+        "status": "missing from source; external deployment unverified",
+        "source": []
+      }
+    ]
+  },
+  "apiInventory": {
+    "paths": 17,
+    "operations": 20,
+    "sources": [
+      "app/api/admin/enquiries/route.ts",
+      "app/api/admin/login/route.ts",
+      "app/api/admin/logout/route.ts",
+      "app/api/admin/orders/documents-created/route.ts",
+      "app/api/admin/orders/refund/route.ts",
+      "app/api/admin/orders/route.ts",
+      "app/api/config/route.ts",
+      "app/api/enquiries/route.ts",
+      "app/api/jobs/notifications/route.ts",
+      "app/api/orders/cancel/route.ts",
+      "app/api/orders/route.ts",
+      "app/api/orders/track/route.ts",
+      "app/api/payments/initialize/route.ts",
+      "app/api/payments/verify/route.ts",
+      "app/api/payments/webhook/route.ts",
+      "app/api/uploads/route.ts",
+      "app/api/whatsapp/webhook/route.ts"
+    ],
+    "openapi": "3.0.3",
+    "scope": "Existing operations only"
+  },
+  "agentRegistry": {
+    "existing": 9,
+    "proposed": 18,
+    "unavailable": 8
+  },
+  "verification": {
+    "sourceCrossCheck": "Local source inspection and API route/method inventory comparison.",
+    "tests": {
+      "status": "passed",
+      "count": 19,
+      "command": "node --import tsx --test tests/*.test.ts",
+      "runtime": "v24.13.0",
+      "providerTransport": "stub only"
+    },
+    "types": {
+      "status": "passed",
+      "command": "npm run typecheck -- --incremental false"
+    },
+    "packageChecks": [
+      "JSON and YAML parsing",
+      "OpenAPI coverage and structural checks",
+      "Agent schema compilation against local Ajv 6 compatible subset",
+      "Markdown package links",
+      "Credential and synthetic email scan",
+      "ZIP integrity and document hash verification"
+    ],
+    "limits": [
+      "No dedicated OpenAPI standards validator available locally; structural and source checks only.",
+      "External accounts, deployment, scheduler, database records and provider behaviour were not tested.",
+      "ElevenLabs, channel-agent, telephony and client-owned repository code or settings were not supplied.",
+      "No live API requests, payments, deployments or communications. No app, dependency, schema or configuration writes."
+    ]
+  }
+}

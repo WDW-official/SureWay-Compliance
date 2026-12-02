@@ -29,7 +29,17 @@ Without the required configuration, the customer website runs in **clearly label
 
 ## Staff experience
 
-At `/admin`, sign in with the configured password. Staff can review the latest 200 orders and enquiries, retrieve supporting files, update paid orders, attach completed documents, and mark enquiries contacted or resolved. Pending email/WhatsApp delivery jobs are visible. Payment-pending orders cannot be marked paid by staff; Paystack verification controls payment confirmation.
+At `/admin`, use `ADMIN_PASSWORD` once to create the first super admin with an individual email and password. This retires the shared workspace login. Sign in with that email and password afterward. The first account can provision named staff and disable additional accounts from **Staff access**. Use a securely stored setup password and retain access to the first account. There is no self-service account recovery.
+
+The retail overview and B2C register use MongoDB and support Lagos date filters, order search, status drill-down, and pagination. Staff roles control server access to orders, enquiries, notifications, refunds and staff management.
+
+The super-admin **AI Operations Centre** includes a localhost development sandbox for the Master Operations Agent. Set `OPENAI_AGENT_ENABLED=true`, `OPENAI_API_KEY` from a dedicated test project, and `OPENAI_MODEL`, then restart development. The sandbox uses the OpenAI Responses API with response storage disabled. It can read synthetic order counts and the public catalogue. Provider calls consume API usage. Runs log only actor, model, outcome and token metadata in the app logs. The assistant does not read customer records or have tools for external dispatch or financial operations.
+
+Operations staff attach output files for QA while an order is in processing. QA records a decision on each version. Management can then release an approved version after checking the recipient email. Release makes the file visible in customer tracking and queues an email for a live order. Unreviewed legacy attachments require review before they reappear in tracking. Previously sent signed links expire independently. Paystack verification controls payment confirmation.
+
+The retail **Renewals** register uses approved, released B2C document versions. Staff with QA rights can open the source order and use **Record renewal details** to verify an expiry date or mark a document as superseded or non-expiring. Missing dates appear under **Unknown expiry**. The overview counts dates from today through day 30 in Africa/Lagos and excludes test orders.
+
+**B2B operations** reads approved Google Sheets registers through a read-only server integration. See the [admin spreadsheet audit and setup](docs/admin-spreadsheet-integration.md) for exact worksheet configuration, access and sync behavior.
 
 ## Google Drive and sender confirmations
 
@@ -90,7 +100,7 @@ Launch checks: test a successful and cancelled Paystack transaction, confirm web
 
 ## Operations and limits
 
-The current staff login is a single shared password with an eight-hour signed HTTP-only session. Add individual staff identities and audit attribution if the team requires role-based access. Secure cookies require HTTPS in production. Mutating browser endpoints check the canonical request origin. MongoDB rate limiting protects login, order creation, uploads and tracking; configure your hosting proxy to provide a trusted client IP header. Tracking requires both a high-entropy order reference and the email; treat both as private. Staff sees the latest 200 records; add pagination when needed. Notification job execution requires an external scheduler.
+Staff sessions use eight-hour signed HTTP-only cookies and check the staff account and role on every protected request. Disabling or re-enabling a staff account invalidates earlier sessions. Secure cookies require HTTPS in production. Mutating browser endpoints check the canonical request origin. MongoDB rate limiting protects login, order creation, uploads and tracking. Configure your hosting proxy to provide a trusted client IP header. Tracking requires both a high-entropy order reference and the email. Treat both as private. Enquiries retain a 200-record limit. Notification job execution requires an external scheduler.
 
 The collection point, regulatory eligibility, processing timelines and delivery coordination are confirmed directly by the team. The app does not claim a guaranteed completion date. The Unilever reference comes from the project brief; no additional customer logos or testimonials are invented.
 
