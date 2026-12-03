@@ -3617,8 +3617,32 @@ textarea{
   .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
   .admin-metric{padding:12px}
   .admin-metric strong{font-size:25px}
-  .admin-filter-bar{padding:12px}
-  .admin-filter-bar label{flex:1 0 min(100%,115px)}
+  .admin-filter-bar{
+    display:grid;
+    grid-template-columns:repeat(2,minmax(0,1fr));
+    gap:10px;
+    padding:12px
+  }
+  .admin-filter-bar>label{
+    grid-template-columns:minmax(0,1fr)
+  }
+  .admin-filter-bar>label:only-child,.admin-order-search>label:first-child{
+    grid-column:1/-1
+  }
+  .admin-filter-bar :is(input,select){
+    width:100%;
+    max-width:100%
+  }
+  .admin-filter-bar select{
+    text-overflow:ellipsis
+  }
+  .admin-filter-bar>button{
+    min-width:0;
+    white-space:normal
+  }
+}
+@media(max-width:380px){
+  .admin-filter-bar{grid-template-columns:minmax(0,1fr)}
 }
 @media(max-width:760px),(pointer:coarse){
   /* Keep iOS Safari from zooming when an admin field receives focus. */
