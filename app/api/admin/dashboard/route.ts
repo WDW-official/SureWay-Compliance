@@ -61,7 +61,7 @@ export async function GET(request: Request) {
         ...row, paymentVerified: paidAt instanceof Date && typeof paystackTransactionId === 'string' && !!paystackTransactionId,
         documentsCreated: !!row.documentsCreatedAt || Boolean(documents?.length), contactVerified: false
       })),
-      total, page, pageSize, refreshedAt, source: 'MongoDB · retail orders'
+      total, page, pageSize, refreshedAt, source: 'Retail orders'
     }, { headers: noStore });
   } catch (error) {
     return failure(error);

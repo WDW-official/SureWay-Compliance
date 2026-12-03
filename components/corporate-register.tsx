@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarClock, CarFront, FileClock, FileText, FolderOpen, RefreshCw, Search } from 'lucide-react';
+import AdminDateFilter from '@/components/admin-date-filter';
 import { renewalBands, renewalStatus, type RenewalBand } from '@/lib/renewals';
 import type { RegisterIssue, summarizeRegister } from '@/lib/corporate-register';
 
@@ -144,8 +145,8 @@ export default function CorporateRegister({ onViewRetail }: { onViewRetail: () =
           {register.hasLocations && <label>Location<select value={filters.location} onChange={event => updateFilters({ location: event.target.value })}>
             <option value="">All locations</option>{report.locations.map(item => <option value={item} key={item}>{item}</option>)}
           </select></label>}
-          <label>Expiry from<input type="date" value={filters.from} max={filters.to || undefined} onChange={event => updateFilters({ from: event.target.value })} /></label>
-          <label>Expiry through<input type="date" value={filters.to} min={filters.from || undefined} onChange={event => updateFilters({ to: event.target.value })} /></label>
+          <AdminDateFilter label="Expiry from" value={filters.from} max={filters.to || undefined} onChange={event => updateFilters({ from: event.target.value })} />
+          <AdminDateFilter label="Expiry through" value={filters.to} min={filters.from || undefined} onChange={event => updateFilters({ to: event.target.value })} />
           <button type="submit" className="button button-small"><Search size={16} aria-hidden="true" /> Search</button>
           {(filters.band !== 'all' || filters.q || filters.from || filters.to || filters.location) && <button className="admin-control" type="button" onClick={() => {
             setSearch('');

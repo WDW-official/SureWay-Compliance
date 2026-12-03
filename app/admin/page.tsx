@@ -1,6 +1,7 @@
 'use client';
 
 import BrandLogo from '@/components/brand-logo';
+import AdminDateFilter from '@/components/admin-date-filter';
 import AdminAgent from '@/components/admin-agent';
 import CorporateRegister from '@/components/corporate-register';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -491,11 +492,11 @@ export default function Admin() {
             <div className="admin-filters admin-filter-bar">
               <label>Customer segment<select value={filters.segment} onChange={event => changeFilters({ segment: event.target.value === 'b2b' ? 'b2b' : 'b2c', view: 'all' })}><option value="b2c">B2C retail</option><option value="b2b">B2B corporate</option></select></label>
               {filters.segment === 'b2c' && <>
-                <label>From<input type="date" value={filters.from} onChange={event => changeFilters({ from: event.target.value })} /></label>
-                <label>Through<input type="date" value={filters.to} onChange={event => changeFilters({ to: event.target.value })} /></label>
+                <AdminDateFilter label="From" value={filters.from} onChange={event => changeFilters({ from: event.target.value })} />
+                <AdminDateFilter label="Through" value={filters.to} onChange={event => changeFilters({ to: event.target.value })} />
               </>}
             </div>
-            {filters.segment === 'b2c' && <p className="admin-source admin-filter-source">{dashboard?.source ?? 'MongoDB · retail orders'}{dashboard && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(dashboard.refreshedAt)) + ' WAT'}</p>}
+            {filters.segment === 'b2c' && <p className="admin-source admin-filter-source">{dashboard?.source ?? 'Retail orders'}{dashboard && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(dashboard.refreshedAt)) + ' WAT'}</p>}
             {tab === 'overview' && filters.segment === 'b2c' && <div className="admin-metrics">
               {(Object.entries(orderViews) as [OrderView, string][]).map(([key, label]) => {
                 const { icon: Icon, tone } = metricStyles[key];

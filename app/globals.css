@@ -3231,6 +3231,36 @@ textarea{
   background:#fff;
   font-weight:500
 }
+.admin-date-control{
+  position:relative;
+  display:block;
+  min-width:0
+}
+.admin-date-control input[type=date]{
+  padding-inline-end:32px
+}
+.admin-date-control svg{
+  position:absolute;
+  inset-block-start:50%;
+  inset-inline-end:10px;
+  transform:translateY(-50%);
+  color:var(--accent-ink);
+  pointer-events:none
+}
+.admin-date-control input::-webkit-calendar-picker-indicator{
+  position:absolute;
+  inset-block:0;
+  inset-inline-end:0;
+  width:32px;
+  height:auto;
+  margin:0;
+  padding:0;
+  opacity:0;
+  cursor:pointer
+}
+@supports (-moz-appearance:none){
+  .admin-date-control svg{display:none}
+}
 .admin-order-search{
   margin:0 0 12px
 }
@@ -3619,7 +3649,7 @@ textarea{
   .admin-filter-bar>label:only-child,.admin-order-search>label:first-child{
     grid-column:1/-1
   }
-  .admin-filter-bar:has(>label>input[type=date])>label:not(:has(>input[type=date])){
+  .admin-filter-bar:has(>.admin-date-filter)>label:not(.admin-date-filter){
     grid-column:1/-1
   }
   .admin-filter-bar :is(input,select){
@@ -3658,8 +3688,10 @@ textarea{
   .admin-metric strong{font-size:25px}
 }
 @media(max-width:380px){
-  .admin-filter-bar:not(:has(>label>input[type=date])){grid-template-columns:minmax(0,1fr)}
-  .admin-filter-bar input[type=date]{padding-inline:6px}
+  .admin-filter-bar:not(:has(>.admin-date-filter)){grid-template-columns:minmax(0,1fr)}
+  .admin-date-control input[type=date]{padding-inline:6px 24px}
+  .admin-date-control svg{width:14px;height:14px;inset-inline-end:6px}
+  .admin-date-control input::-webkit-calendar-picker-indicator{width:24px}
 }
 @media(max-width:760px),(pointer:coarse){
   /* Keep iOS Safari from zooming when an admin field receives focus. */
