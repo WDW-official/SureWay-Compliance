@@ -250,6 +250,9 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
 export default function Admin() {
   const [session, setSession] = useState<StaffSession | null>(null);
   const [setup, setSetup] = useState<boolean | null>(null);
+  const [showSetupForm, setShowSetupForm] = useState(false);
+  const setupMode = setup === true && showSetupForm;
+  const canSignIn = setup === false || setupMode;
   const [tab, setTab] = useState<Tab>('overview');
   const [navigation, showNavigation] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -367,10 +370,11 @@ export default function Admin() {
   }
   function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || !canSignIn) return;
     const form = event.currentTarget;
     const values = new FormData(form);
     void perform(async () => {
-      await api('/login', json('POST', { ...(setup === false && { email: values.get('email') }), password: values.get('password') }));
+      await api('/login', json('POST', { ...(!setupMode && { email: values.get('email') }), password: values.get('password') }));
       form.reset();
       setTab('overview');
       await loadSession();
@@ -420,12 +424,17 @@ export default function Admin() {
         {session && <button className="admin-control" onClick={() => perform(async () => { await api('/logout', { method: 'POST' }); setActive(null); showNavigation(false); setSession(null); })}><LogOut size={16} aria-hidden="true" /> Sign out</button>}
       </div>
     </header>
-    {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>Staff sign-in</h1>
-      <p>{setup ? 'Use the workspace setup password to create the first super admin account.' : 'Sign in with your staff account.'}</p>
-      <form className="stacked-form" onSubmit={login}>
-        {setup === false && <label>Email<input name="email" type="email" autoComplete="username" required /></label>}
-        <PasswordField label={setup ? 'Setup password' : 'Password'} autoComplete="current-password" />
-        <button className="button" disabled={busy || setup === null}>{busy ? 'Signing in…' : 'Sign in'}</button>
+    {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>{setupMode ? 'Workspace setup' : 'Staff sign-in'}</h1>
+      <p>{setupMode ? 'Enter the workspace setup password to create the first super admin account.'
+        : setup === true ? 'Set up this workspace before signing in with a staff account.' : 'Sign in with your staff account.'}</p>
+      <form key={setupMode ? 'setup' : 'staff'} className="stacked-form" onSubmit={login}>
+        {!setupMode && <label>Email<input name="email" type="email" autoComplete="username" required /></label>}
+        <PasswordField label={setupMode ? 'Setup password' : 'Password'} autoComplete="current-password" />
+        <button className="button" disabled={busy || !canSignIn}>{setupMode ? 'Continue setup' : busy ? 'Signing in…' : 'Sign in'}</button>
+        {setup === true && <button type="button" className="text-link" disabled={busy} onClick={() => {
+          setError('');
+          setShowSetupForm(!setupMode);
+        }}>{setupMode ? 'Back to sign-in' : 'Set up workspace'}</button>}
         {setup === null && error && <button type="button" className="text-link" onClick={() => perform(loadSession)}>Retry connection</button>}
       </form></main>
       : <div className="admin-shell">

@@ -29,7 +29,7 @@ Without the required configuration, the customer website runs in **clearly label
 
 ## Staff experience
 
-At `/admin`, use `ADMIN_PASSWORD` once to create the first super admin with an individual email and password. This retires the shared workspace login. Sign in with that email and password afterward. The first account can provision named staff and disable additional accounts from **Staff access**. Use a securely stored setup password and retain access to the first account. There is no self-service account recovery.
+At `/admin`, select **Set up workspace** and use `ADMIN_PASSWORD` once to create the first super admin with an individual email and password. This retires the shared workspace login. Sign in with that email and password afterward. The first account can provision named staff and disable additional accounts from **Staff access**. Use a securely stored setup password and retain access to the first account. There is no self-service account recovery.
 
 The retail overview and B2C register use MongoDB and support Lagos date filters, order search, status drill-down, and pagination. Staff roles control server access to orders, enquiries, notifications, refunds and staff management.
 
