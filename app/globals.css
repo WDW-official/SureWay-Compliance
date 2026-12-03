@@ -3626,7 +3626,20 @@ textarea{
     width:100%;
     max-width:100%
   }
+  .admin-filter-bar input[type=date]{
+    -webkit-appearance:none;
+    appearance:none;
+    overflow:hidden
+  }
+  .admin-filter-bar input[type=date]::-webkit-date-and-time-value{
+    min-height:1.25em;
+    margin:0;
+    overflow:hidden;
+    text-align:start;
+    white-space:nowrap
+  }
   .admin-filter-bar select{
+    overflow:hidden;
     text-overflow:ellipsis
   }
   .admin-filter-bar>button{
