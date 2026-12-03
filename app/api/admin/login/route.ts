@@ -25,13 +25,13 @@ export async function POST(request: Request) {
     if (!parsed.success) return invalid();
     const { email, password } = parsed.data;
     if (!await staffIsConfigured()) {
-      if (email) return Response.json({ error: 'This workspace needs first-time setup before staff can sign in.' }, { status: 409 });
+      if (email) return Response.json({ error: 'Staff sign-in is unavailable until a workspace administrator completes setup.' }, { status: 409 });
       const setupPassword = process.env.ADMIN_PASSWORD;
       if (!setupPassword || setupPassword.length < 16) throw new Error('Admin access is not configured yet.');
       if (!equal(password, setupPassword)) return invalid();
       await setStaffCookie();
     } else {
-      if (!email) return invalid();
+      if (!email) return Response.json({ error: 'Workspace setup is complete. Sign in with your staff email and password.' }, { status: 409 });
       const staff = await (await staffCollection()).findOne({ email, active: true });
       if (!await matchesStaffPassword(password, staff?.passwordHash) || !staff) return invalid();
       await setStaffCookie(staff._id, staff.sessionVersion);

@@ -276,8 +276,8 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
 export default function Admin() {
   const [session, setSession] = useState<StaffSession | null>(null);
   const [setup, setSetup] = useState<boolean | null>(null);
-  const [showSetupForm, setShowSetupForm] = useState(false);
-  const setupMode = setup === true && showSetupForm;
+  const [setupRequested, setSetupRequested] = useState(false);
+  const setupMode = setupRequested && setup !== false;
   const sessionRequest = useRef<AbortController | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [navigation, showNavigation] = useState(false);
@@ -310,8 +310,10 @@ export default function Admin() {
       if (signal.aborted) return;
       if (response.status === 401) {
         setSession(null);
-        const status = await api<{ setup: boolean }>('/login', { signal });
-        if (!signal.aborted) setSetup(status.setup);
+        if (new URLSearchParams(window.location.search).get('setup') === '1') {
+          const status = await api<{ setup: boolean }>('/login', { signal });
+          if (!signal.aborted) setSetup(status.setup);
+        }
         return;
       }
       if (!response.ok) throw new Error('Could not load your staff session.');
@@ -325,6 +327,7 @@ export default function Admin() {
     }
   }, []);
   useEffect(() => {
+    setSetupRequested(new URLSearchParams(window.location.search).get('setup') === '1');
     void loadSession().catch(error => setError(error.message));
     return () => sessionRequest.current?.abort();
   }, [loadSession]);
@@ -469,18 +472,13 @@ export default function Admin() {
       </div>
     </header>
     {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>{setupMode ? 'Workspace setup' : 'Staff sign-in'}</h1>
-      <p>{setupMode ? 'Enter the workspace setup password to create the first super admin account.'
-        : setup === true ? 'Set up this workspace before signing in with a staff account.' : 'Sign in with your staff account.'}</p>
+      <p>{setupMode ? 'Enter the workspace setup password to create the first super admin account.' : 'Sign in with your staff account.'}</p>
       <form key={setupMode ? 'setup' : 'staff'} className="stacked-form" onSubmit={login}>
         {!setupMode && <label>Email<input name="email" type="email" autoComplete="username" required /></label>}
         <PasswordField label={setupMode ? 'Setup password' : 'Password'} autoComplete="current-password" />
         <button className="button" disabled={busy}>{busy ? setupMode ? 'Checking setup…' : 'Signing in…' : setupMode ? 'Continue setup' : 'Sign in'}</button>
         {error && <div className="form-error" role="alert">{error}</div>}
-        {setup === true && <button type="button" className="text-link" disabled={busy} onClick={() => {
-          setError('');
-          setShowSetupForm(!setupMode);
-        }}>{setupMode ? 'Back to sign-in' : 'Set up workspace'}</button>}
-        {setup === null && error && <button type="button" className="text-link" onClick={() => perform(loadSession)}>Retry connection</button>}
+        {setupMode && <a className="text-link" href="/admin">Back to sign-in</a>}
       </form></main>
       : <div className="admin-shell">
         <aside className="admin-sidebar" ref={sidebarRef}>
