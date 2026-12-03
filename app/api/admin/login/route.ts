@@ -25,6 +25,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return invalid();
     const { email, password } = parsed.data;
     if (!await staffIsConfigured()) {
+      if (email) return Response.json({ error: 'This workspace needs first-time setup before staff can sign in.' }, { status: 409 });
       const setupPassword = process.env.ADMIN_PASSWORD;
       if (!setupPassword || setupPassword.length < 16) throw new Error('Admin access is not configured yet.');
       if (!equal(password, setupPassword)) return invalid();

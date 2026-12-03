@@ -3067,7 +3067,11 @@ textarea{
 }
 .admin-password-input .admin-control{
   min-width:44px;
-  min-height:44px
+  min-height:44px;
+  touch-action:manipulation
+}
+.admin-password-input .admin-control svg{
+  pointer-events:none
 }
 .admin-password small{
   color:var(--muted);
@@ -3615,4 +3619,22 @@ textarea{
   .admin-metric strong{font-size:25px}
   .admin-filter-bar{padding:12px}
   .admin-filter-bar label{flex:1 0 min(100%,115px)}
+}
+@media(max-width:760px),(pointer:coarse){
+  /* Keep iOS Safari from zooming when an admin field receives focus. */
+  .admin-app :is(input,select,textarea){font-size:16px}
+  body:has(.admin-login){
+    display:flex;
+    flex-direction:column;
+    min-height:100dvh
+  }
+  body:has(.admin-login) .admin-app{
+    flex:1;
+    min-height:0
+  }
+  body:has(.admin-login) .cookie-banner{
+    position:static;
+    margin:0 auto max(10px,env(safe-area-inset-bottom));
+    width:min(calc(100% - 20px),680px)
+  }
 }

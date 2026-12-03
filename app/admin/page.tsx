@@ -113,6 +113,9 @@ function PasswordField({ label, autoComplete }: {
         minLength={newPassword ? staffPasswordMinLength : undefined} maxLength={staffPasswordMaxLength}
         aria-describedby={newPassword ? id + '-hint' : undefined} spellCheck={false} autoCapitalize="none" required />
       <button className="admin-control" type="button" aria-controls={id} aria-label={visible ? 'Hide password' : 'Show password'}
+        onPointerDown={event => {
+          if (document.activeElement === input.current) event.preventDefault();
+        }}
         onClick={() => setVisible(value => !value)}>
         {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
       </button>
@@ -252,7 +255,7 @@ export default function Admin() {
   const [setup, setSetup] = useState<boolean | null>(null);
   const [showSetupForm, setShowSetupForm] = useState(false);
   const setupMode = setup === true && showSetupForm;
-  const canSignIn = setup === false || setupMode;
+  const sessionRequest = useRef<AbortController | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [navigation, showNavigation] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -275,16 +278,33 @@ export default function Admin() {
   const [error, setError] = useState('');
 
   const loadSession = useCallback(async () => {
-    const status = await api<{ setup: boolean }>('/login');
-    setSetup(status.setup);
-    const response = await fetch('/api/admin/session', { cache: 'no-store' });
-    if (response.status === 401) { setSession(null); return; }
-    if (!response.ok) throw new Error('Could not load your staff session.');
-    const operator: StaffSession = await response.json();
-    setSession(operator);
-    if (operator.bootstrap) setTab('staff');
+    sessionRequest.current?.abort();
+    const controller = new AbortController();
+    sessionRequest.current = controller;
+    const { signal } = controller;
+    try {
+      const response = await fetch('/api/admin/session', { cache: 'no-store', signal });
+      if (signal.aborted) return;
+      if (response.status === 401) {
+        setSession(null);
+        const status = await api<{ setup: boolean }>('/login', { signal });
+        if (!signal.aborted) setSetup(status.setup);
+        return;
+      }
+      if (!response.ok) throw new Error('Could not load your staff session.');
+      const operator: StaffSession = await response.json();
+      if (signal.aborted) return;
+      setSetup(operator.bootstrap);
+      setSession(operator);
+      if (operator.bootstrap) setTab('staff');
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
   }, []);
-  useEffect(() => { void loadSession().catch(error => setError(error.message)); }, [loadSession]);
+  useEffect(() => {
+    void loadSession().catch(error => setError(error.message));
+    return () => sessionRequest.current?.abort();
+  }, [loadSession]);
 
   useEffect(() => {
     if (!navigation) return;
@@ -370,9 +390,10 @@ export default function Admin() {
   }
   function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !canSignIn) return;
+    if (busy) return;
     const form = event.currentTarget;
     const values = new FormData(form);
+    sessionRequest.current?.abort();
     void perform(async () => {
       await api('/login', json('POST', { ...(!setupMode && { email: values.get('email') }), password: values.get('password') }));
       form.reset();
@@ -430,7 +451,8 @@ export default function Admin() {
       <form key={setupMode ? 'setup' : 'staff'} className="stacked-form" onSubmit={login}>
         {!setupMode && <label>Email<input name="email" type="email" autoComplete="username" required /></label>}
         <PasswordField label={setupMode ? 'Setup password' : 'Password'} autoComplete="current-password" />
-        <button className="button" disabled={busy || !canSignIn}>{setupMode ? 'Continue setup' : busy ? 'Signing in…' : 'Sign in'}</button>
+        <button className="button" disabled={busy}>{busy ? setupMode ? 'Checking setup…' : 'Signing in…' : setupMode ? 'Continue setup' : 'Sign in'}</button>
+        {error && <div className="form-error" role="alert">{error}</div>}
         {setup === true && <button type="button" className="text-link" disabled={busy} onClick={() => {
           setError('');
           setShowSetupForm(!setupMode);
@@ -568,7 +590,7 @@ export default function Admin() {
             : !loading && !error && <EmptyState icon={Bell} title="No pending notifications" />)}
         </main>
       </div>}
-    {error && <div className="admin-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
+    {session && error && <div className="admin-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}
     {active && session && <OrderDialog key={active.reference} order={active} session={session} onClose={() => setActive(null)} onChange={async order => { await openOrder(order.reference); setRevision(value => value + 1); }} />}
   </div>;
 }
