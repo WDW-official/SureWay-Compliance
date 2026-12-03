@@ -1,19 +1,19 @@
 import { z } from 'zod';
 import { failure, limit, randomToken, sameOrigin } from '@/lib/server';
-import { hashStaffPassword, initialStaffId, requireStaff, setStaffCookie, staffCollection } from '@/lib/staff';
+import { hashStaffPassword, initialStaffId, requireStaff, staffCollection } from '@/lib/staff';
 import { staffPasswordMaxLength, staffPasswordMinLength, staffRoles } from '@/lib/staff-permissions';
 
 const accountSchema = z.object({
   name: z.string().trim().min(2).max(100),
   email: z.string().trim().toLowerCase().max(200).pipe(z.email()),
   password: z.string().min(staffPasswordMinLength).max(staffPasswordMaxLength),
-  role: z.enum(staffRoles).optional()
+  role: z.enum(staffRoles)
 });
 
 export async function GET() {
   try {
-    const session = await requireStaff('staff');
-    const staff = session.bootstrap ? [] : await (await staffCollection()).find({}, {
+    await requireStaff('staff');
+    const staff = await (await staffCollection()).find({}, {
       projection: { name: 1, email: 1, role: 1, active: 1, createdAt: 1, createdBy: 1, updatedAt: 1, updatedBy: 1 }
     }).sort({ name: 1, _id: 1 }).toArray();
     return Response.json(staff, { headers: { 'Cache-Control': 'no-store' } });
@@ -28,21 +28,18 @@ export async function POST(request: Request) {
     const session = await requireStaff('staff');
     await limit(request, 'admin-create-staff', 8);
     const parsed = accountSchema.safeParse(await request.json());
-    if (!parsed.success || (!session.bootstrap && !parsed.data.role)) {
+    if (!parsed.success) {
       return Response.json({ error: `Enter a name, valid email, role and password of ${staffPasswordMinLength}–${staffPasswordMaxLength} characters.` }, { status: 400 });
     }
     const { name, email, password, role } = parsed.data;
-    const selectedRole = session.bootstrap ? 'super-admin' : role!;
-    const id = session.bootstrap ? initialStaffId : randomToken();
     await (await staffCollection()).insertOne({
-      _id: id, name, email, role: selectedRole, active: true,
+      _id: randomToken(), name, email, role, active: true,
       passwordHash: await hashStaffPassword(password), sessionVersion: 0, createdAt: new Date(), createdBy: session.id
     });
-    if (session.bootstrap) await setStaffCookie(id);
     return Response.json({ ok: true }, { status: 201 });
   } catch (error) {
     if (typeof error === 'object' && error && 'code' in error && error.code === 11000) {
-      return Response.json({ error: 'That account already exists or setup was completed. Sign in again if necessary.' }, { status: 409 });
+      return Response.json({ error: 'A staff account with that email already exists.' }, { status: 409 });
     }
     return failure(error);
   }

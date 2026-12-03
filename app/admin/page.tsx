@@ -204,7 +204,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       {file.release && <p className="admin-source">{file.renewal?.state === 'superseded' ? 'Superseded version' :
         file.renewal?.state === 'no-expiry' ? 'No expiry applies' : file.renewal?.expiryDate ? 'Verified expiry · ' + file.renewal.expiryDate : 'Expiry unverified'}</p>}
       {file.review?.note && <p className="admin-source">{file.review.note}</p>}
-      {!session.bootstrap && !held && paid && !file.release && can('documents:review') && <form className="stacked-form" onSubmit={event => {
+      {!held && paid && !file.release && can('documents:review') && <form className="stacked-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         void action('documents', { documentId: file.id, action: data.get('decision'), note: data.get('note') });
@@ -212,7 +212,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         <label>Review note<input name="note" required minLength={3} maxLength={500} /></label>
         <button className="button button-small" disabled={busy}>Save review</button>
       </form>}
-      {!session.bootstrap && !held && paid && !file.release && file.review?.state === 'approved' && can('documents:release') && <form className="stacked-form" onSubmit={event => {
+      {!held && paid && !file.release && file.review?.state === 'approved' && can('documents:release') && <form className="stacked-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         void action('documents', { documentId: file.id, action: 'release', reviewId: file.review?.id, email: data.get('email'), recipientConfirmed: data.get('confirm') === 'on' });
@@ -220,7 +220,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         <label className="checkbox-label"><input name="confirm" type="checkbox" required /> I verified this recipient for the order.</label>
         <button className="button button-small" disabled={busy}>Release this version and email recipient</button>
       </form>}
-      {!session.bootstrap && !held && paid && file.release && file.review?.state === 'approved' && can('documents:review') && documentTypes.length > 0 &&
+      {!held && paid && file.release && file.review?.state === 'approved' && can('documents:review') && documentTypes.length > 0 &&
         <details className="admin-renewal-details"><summary>Record renewal details</summary>
           <form className="stacked-form" onSubmit={event => {
             event.preventDefault();
@@ -275,9 +275,6 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
 
 export default function Admin() {
   const [session, setSession] = useState<StaffSession | null>(null);
-  const [setup, setSetup] = useState<boolean | null>(null);
-  const [setupRequested, setSetupRequested] = useState(false);
-  const setupMode = setupRequested && setup !== false;
   const sessionRequest = useRef<AbortController | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [navigation, showNavigation] = useState(false);
@@ -310,24 +307,17 @@ export default function Admin() {
       if (signal.aborted) return;
       if (response.status === 401) {
         setSession(null);
-        if (new URLSearchParams(window.location.search).get('setup') === '1') {
-          const status = await api<{ setup: boolean }>('/login', { signal });
-          if (!signal.aborted) setSetup(status.setup);
-        }
         return;
       }
       if (!response.ok) throw new Error('Could not load your staff session.');
       const operator: StaffSession = await response.json();
       if (signal.aborted) return;
-      setSetup(operator.bootstrap);
       setSession(operator);
-      if (operator.bootstrap) setTab('staff');
     } catch (error) {
       if (!signal.aborted) throw error;
     }
   }, []);
   useEffect(() => {
-    setSetupRequested(new URLSearchParams(window.location.search).get('setup') === '1');
     void loadSession().catch(error => setError(error.message));
     return () => sessionRequest.current?.abort();
   }, [loadSession]);
@@ -372,7 +362,7 @@ export default function Admin() {
           const data = await api<{ enquiries: Lead[]; notifications: Job[] }>('/enquiries', options);
           setLeads(data.enquiries);
           setJobs(data.notifications);
-        } else if (tab === 'staff' && !session.bootstrap) {
+        } else if (tab === 'staff') {
           setAccounts(await api<Account[]>('/staff', options));
         }
       } catch (error) {
@@ -421,7 +411,7 @@ export default function Admin() {
     const values = new FormData(form);
     sessionRequest.current?.abort();
     void perform(async () => {
-      await api('/login', json('POST', { ...(!setupMode && { email: values.get('email') }), password: values.get('password') }));
+      await api('/login', json('POST', { email: values.get('email'), password: values.get('password') }));
       form.reset();
       setTab('overview');
       await loadSession();
@@ -434,8 +424,6 @@ export default function Admin() {
     void perform(async () => {
       await api('/staff', json('POST', values));
       form.reset();
-      await loadSession();
-      if (session?.bootstrap) setTab('overview');
       setRevision(value => value + 1);
     });
   }
@@ -451,12 +439,12 @@ export default function Admin() {
 
   const allowed = (permission: StaffSession['permissions'][number]) => session?.permissions.includes(permission);
   const tabs: { key: Tab; label: string; icon: LucideIcon; visible: boolean }[] = [
-    { key: 'overview', label: 'Overview', icon: LayoutDashboard, visible: !session?.bootstrap },
-    { key: 'orders', label: 'B2C operations', icon: Receipt, visible: !!allowed('orders:read') && !session?.bootstrap },
-    { key: 'corporate', label: 'B2B operations', icon: Building2, visible: !!allowed('orders:read') && !session?.bootstrap },
-    { key: 'renewals', label: 'Renewals', icon: CalendarClock, visible: !!allowed('orders:read') && !session?.bootstrap },
-    { key: 'enquiries', label: 'Enquiries', icon: MessageSquareText, visible: !!allowed('enquiries') && !session?.bootstrap },
-    { key: 'notifications', label: 'Notifications', icon: Bell, visible: !!allowed('notifications') && !session?.bootstrap },
+    { key: 'overview', label: 'Overview', icon: LayoutDashboard, visible: true },
+    { key: 'orders', label: 'B2C operations', icon: Receipt, visible: !!allowed('orders:read') },
+    { key: 'corporate', label: 'B2B operations', icon: Building2, visible: !!allowed('orders:read') },
+    { key: 'renewals', label: 'Renewals', icon: CalendarClock, visible: !!allowed('orders:read') },
+    { key: 'enquiries', label: 'Enquiries', icon: MessageSquareText, visible: !!allowed('enquiries') },
+    { key: 'notifications', label: 'Notifications', icon: Bell, visible: !!allowed('notifications') },
     { key: 'agent', label: 'AI Operations Centre', icon: Bot, visible: !!allowed('agent:sandbox') },
     { key: 'staff', label: 'Staff access', icon: UsersRound, visible: !!allowed('staff') }
   ];
@@ -471,14 +459,13 @@ export default function Admin() {
         {session && <button className="admin-control" onClick={() => perform(async () => { await api('/logout', { method: 'POST' }); setActive(null); showNavigation(false); setSession(null); })}><LogOut size={16} aria-hidden="true" /> Sign out</button>}
       </div>
     </header>
-    {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>{setupMode ? 'Workspace setup' : 'Staff sign-in'}</h1>
-      <p>{setupMode ? 'Enter the workspace setup password to create the first super admin account.' : 'Sign in with your staff account.'}</p>
-      <form key={setupMode ? 'setup' : 'staff'} className="stacked-form" onSubmit={login}>
-        {!setupMode && <label>Email<input name="email" type="email" autoComplete="username" required /></label>}
-        <PasswordField label={setupMode ? 'Setup password' : 'Password'} autoComplete="current-password" />
-        <button className="button" disabled={busy}>{busy ? setupMode ? 'Checking setup…' : 'Signing in…' : setupMode ? 'Continue setup' : 'Sign in'}</button>
+    {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>Staff sign-in</h1>
+      <p>Sign in with your staff account.</p>
+      <form className="stacked-form" onSubmit={login}>
+        <label>Email<input name="email" type="email" autoComplete="username" required /></label>
+        <PasswordField label="Password" autoComplete="current-password" />
+        <button className="button" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         {error && <div className="form-error" role="alert">{error}</div>}
-        {setupMode && <a className="text-link" href="/admin">Back to sign-in</a>}
       </form></main>
       : <div className="admin-shell">
         <aside className="admin-sidebar" ref={sidebarRef}>
@@ -585,11 +572,10 @@ export default function Admin() {
           </>}
           {tab === 'overview' && !allowed('orders:read') && <EmptyState icon={ShieldCheck} title="Order metrics are restricted" description="Open a section available to your staff role from the workspace menu." />}
           {tab === 'agent' && allowed('agent:sandbox') && <AdminAgent />}
-          {tab === 'staff' && <section className="admin-panel"><h2>{session.bootstrap ? 'Create the first super admin' : 'Staff accounts'}</h2>
+          {tab === 'staff' && <section className="admin-panel"><h2>Staff accounts</h2>
             <form className="stacked-form" onSubmit={saveStaff}><label>Full name<input name="name" minLength={2} maxLength={100} required /></label><label>Staff email<input name="email" type="email" required /></label>
-              {!session.bootstrap && <label>Role<select name="role">{staffRoles.filter(role => role !== 'super-admin').map(role => <option value={role} key={role}>{staffRoleLabels[role]}</option>)}<option value="super-admin">Super admin</option></select></label>}
+              <label>Role<select name="role">{staffRoles.filter(role => role !== 'super-admin').map(role => <option value={role} key={role}>{staffRoleLabels[role]}</option>)}<option value="super-admin">Super admin</option></select></label>
               <PasswordField label="Set an initial password" autoComplete="new-password" />
-              {session.bootstrap && <p className="admin-source">Creating the account retires the shared workspace login.</p>}
               <button className="button button-small" disabled={busy}>Create staff account</button>
             </form>
             {accounts.map(account => <div className="admin-file" key={account._id}><strong>{account.name}</strong><p>{account.email} · {staffRoleLabels[account.role]} · {account.active ? 'Active' : 'Disabled'}</p>

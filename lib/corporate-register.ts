@@ -59,7 +59,7 @@ export function readRegisterConfig(raw: string | undefined): CorporateRegister[]
 }
 
 export function accessibleRegisters(registers: CorporateRegister[], staff: StaffSession) {
-  if (staff.bootstrap || !staff.permissions.includes('orders:read')) return [];
+  if (!staff.permissions.includes('orders:read')) return [];
   return registers.filter(register => staff.role === 'super-admin' || register.staffIds.includes(staff.id));
 }
 

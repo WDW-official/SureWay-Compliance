@@ -23,7 +23,7 @@ export async function POST(request: Request) {
     if (!parsed.success) return Response.json({ error: 'Check the document details and confirm the requested action.' }, { status: 400 });
     const input = parsed.data;
     const permission = input.action === 'release' ? 'documents:release' : 'documents:review';
-    if (operator.bootstrap || !operator.permissions.includes(permission)) throw new Error('Forbidden');
+    if (!operator.permissions.includes(permission)) throw new Error('Forbidden');
     const orders = (await db()).collection('orders');
     const order = await orders.findOne({ ...retailOrders, reference: input.reference });
     const files: OrderDocument[] = order?.documents ?? [];

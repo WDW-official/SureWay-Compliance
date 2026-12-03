@@ -27,7 +27,6 @@ export type StaffSession = {
   name: string;
   role: StaffRole;
   permissions: readonly Permission[];
-  bootstrap: boolean;
 };
 
 export function staffPermissions(role: StaffRole) {

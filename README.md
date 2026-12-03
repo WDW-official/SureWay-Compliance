@@ -29,7 +29,7 @@ Without the required configuration, the customer website runs in **clearly label
 
 ## Staff experience
 
-Open `/admin?setup=1` and use `ADMIN_PASSWORD` once per workspace to create the first super admin with an individual email and password. This retires the shared workspace login. On any device, staff sign in at `/admin` with their own email and password. The first account can provision named staff and disable additional accounts from **Staff access**. Use a securely stored setup password and retain access to the first account. There is no self-service account recovery.
+Staff sign in at `/admin` on any device with the email and password for their existing account. Super admins can create and manage staff accounts from **Staff access**. The sign-in page uses the staff records in the deployment's configured MongoDB database.
 
 The retail overview and B2C register use MongoDB and support Lagos date filters, order search, status drill-down, and pagination. Staff roles control server access to orders, enquiries, notifications, refunds and staff management.
 
@@ -60,7 +60,7 @@ The worker processes one submission per invocation, alternating priority between
 ## Production setup
 
 1. Deploy the complete Next.js app to a **Node.js host** with MongoDB TCP access, such as Vercel or a Node container. This is a full-stack app and is not a static export. Standard Cloudflare Workers/Sites hosting does not provide the raw MongoDB TCP access this application requires.
-2. Set every value in `.env.example` through the host's secret manager. Never commit credentials. Set `APP_URL` to the canonical HTTPS origin. A strong `ADMIN_PASSWORD` and `ADMIN_SESSION_SECRET` are required.
+2. Set deployment secrets through the host's secret manager and set `APP_URL` to the canonical HTTPS origin. Staff sign-in sessions use `ADMIN_SESSION_SECRET`. The existing live checkout check also expects the legacy `ADMIN_PASSWORD` environment value.
 3. Configure a MongoDB database and allow access from the application host. Unique order/reference indexes and expiring rate-limit indexes are created automatically on the first database connection. Keep regular backups and set your organization's retention policy.
 4. Use a Cloudinary account that supports authenticated raw assets. Files are uploaded with random IDs as `authenticated`, not public assets. Downloads are signed and expire after 24 hours. Customers can obtain fresh links through order tracking. Uploaded but abandoned files remain in Cloudinary; apply a retention/cleanup policy before production use.
 5. Add a Paystack **test** secret key initially. In Paystack, set the webhook to `https://YOUR_DOMAIN/api/payments/webhook`. The callback is `https://YOUR_DOMAIN/payment/return`. Payment initialization and amount calculations occur server-side. Payment verification checks status, reference, amount in kobo and NGN currency. Webhooks are authenticated with HMAC-SHA512; repeated success events use idempotent notification keys.

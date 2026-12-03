@@ -13,8 +13,8 @@ const [register] = readRegisterConfig(JSON.stringify([fixture]));
 const headers = ['V', 'D', 'T', 'E', 'P', 'L', 'S'];
 const now = new Date('2026-12-01T23:30:00Z');
 
-function staff(id: string, role: StaffRole = 'operations', bootstrap = false): StaffSession {
-  return { id, name: 'Test user', role, bootstrap, permissions: staffPermissions(role) };
+function staff(id: string, role: StaffRole = 'operations'): StaffSession {
+  return { id, name: 'Test user', role, permissions: staffPermissions(role) };
 }
 
 test('a register requires explicit worksheet headers and stays scoped by corporate client', () => {
@@ -23,7 +23,6 @@ test('a register requires explicit worksheet headers and stays scoped by corpora
   assert.equal(accessibleRegisters(registers, staff('another-staff')).length, 0);
   assert.equal(accessibleRegisters(registers, staff('assigned-staff', 'technical')).length, 0);
   assert.equal(accessibleRegisters(registers, staff('initial-super-admin', 'super-admin')).length, 2);
-  assert.equal(accessibleRegisters(registers, staff('setup', 'super-admin', true)).length, 0);
   assert.throws(() => readRegisterConfig(JSON.stringify([fixture, { ...fixture, clientId: 'client-b' }])), /configuration is invalid/);
   assert.throws(() => projectRegister(register, [['V', 'V', 'D', 'T', 'E', 'S', 'P', 'L']]), /missing or repeated/);
   assert.throws(() => projectRegister(register, [['unknown']]), /missing or repeated/);

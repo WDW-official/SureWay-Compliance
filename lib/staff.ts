@@ -32,10 +32,6 @@ export async function staffCollection() {
   return staff;
 }
 
-export async function staffIsConfigured() {
-  return Boolean(await (await db()).collection<Staff>('staff').findOne({ _id: initialStaffId }, { projection: { _id: 1 } }));
-}
-
 export async function hashStaffPassword(password: string) {
   const salt = randomBytes(16).toString('hex');
   return salt + ':' + (await derive(password, salt, 64) as Buffer).toString('hex');
@@ -48,10 +44,11 @@ export async function matchesStaffPassword(password: string, stored?: string) {
   return candidate.length === expected.length && timingSafeEqual(candidate, expected);
 }
 
-export async function setStaffCookie(id?: string, sessionVersion = 0) {
+export async function setStaffCookie(id: string, sessionVersion: number) {
   (await cookies()).set('sureway-admin', sign({
-    role: id ? 'staff' : 'admin',
-    ...(id && { sub: id, sessionVersion }),
+    role: 'staff',
+    sub: id,
+    sessionVersion,
     exp: Date.now() + 28800000
   }), { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'strict', path: '/', maxAge: 28800 });
 }
@@ -67,19 +64,13 @@ export async function requireStaff(permission?: StaffSession['permissions'][numb
     throw new Error('Unauthorized');
   }
 
-  let session: StaffSession;
-  if (value.role === 'admin' && !await staffIsConfigured()) {
-    session = { id: 'setup', name: 'Workspace setup', role: 'super-admin', permissions: ['staff'], bootstrap: true };
-  } else if (value.role === 'staff' && typeof value.sub === 'string' && typeof value.sessionVersion === 'number') {
-    const record = await (await db()).collection<Staff>('staff').findOne(
-      { _id: value.sub, active: true, sessionVersion: value.sessionVersion },
-      { projection: { name: 1, role: 1 } }
-    );
-    if (!record) throw new Error('Unauthorized');
-    session = { id: record._id, name: record.name, role: record.role, permissions: staffPermissions(record.role), bootstrap: false };
-  } else {
-    throw new Error('Unauthorized');
-  }
+  if (value.role !== 'staff' || typeof value.sub !== 'string' || typeof value.sessionVersion !== 'number') throw new Error('Unauthorized');
+  const record = await (await db()).collection<Staff>('staff').findOne(
+    { _id: value.sub, active: true, sessionVersion: value.sessionVersion },
+    { projection: { name: 1, role: 1 } }
+  );
+  if (!record) throw new Error('Unauthorized');
+  const session = { id: record._id, name: record.name, role: record.role, permissions: staffPermissions(record.role) };
   if (permission && !session.permissions.includes(permission)) throw new Error('Forbidden');
   return session;
 }
