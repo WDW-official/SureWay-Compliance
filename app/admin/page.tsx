@@ -98,13 +98,36 @@ function PasswordField({ label, autoComplete }: {
 }) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const [visible, setVisible] = useState(false);
   const newPassword = autoComplete === 'new-password';
   useEffect(() => {
     const form = input.current?.form;
+    const button = toggle.current;
+    let start: Touch | undefined;
     const conceal = () => setVisible(false);
+    const startTap = (event: TouchEvent) => {
+      start = event.touches.length === 1 ? event.changedTouches[0] : undefined;
+    };
+    const finishTap = (event: TouchEvent) => {
+      const touch = event.changedTouches[0];
+      const origin = start;
+      start = undefined;
+      if (!event.cancelable || !origin || !touch || touch.identifier !== origin.identifier ||
+          Math.hypot(touch.clientX - origin.clientX, touch.clientY - origin.clientY) > 10 ||
+          !button?.contains(document.elementFromPoint(touch.clientX, touch.clientY))) return;
+      // Handle the tap here and suppress the follow-up click and focus change.
+      event.preventDefault();
+      setVisible(value => !value);
+    };
     form?.addEventListener('reset', conceal);
-    return () => form?.removeEventListener('reset', conceal);
+    button?.addEventListener('touchstart', startTap, { passive: true });
+    button?.addEventListener('touchend', finishTap, { passive: false });
+    return () => {
+      form?.removeEventListener('reset', conceal);
+      button?.removeEventListener('touchstart', startTap);
+      button?.removeEventListener('touchend', finishTap);
+    };
   }, []);
   return <div className="admin-password">
     <label htmlFor={id}>{label}</label>
@@ -112,9 +135,9 @@ function PasswordField({ label, autoComplete }: {
       <input ref={input} id={id} name="password" type={visible ? 'text' : 'password'} autoComplete={autoComplete}
         minLength={newPassword ? staffPasswordMinLength : undefined} maxLength={staffPasswordMaxLength}
         aria-describedby={newPassword ? id + '-hint' : undefined} spellCheck={false} autoCapitalize="none" required />
-      <button className="admin-control" type="button" aria-controls={id} aria-label={visible ? 'Hide password' : 'Show password'}
+      <button ref={toggle} className="admin-control" type="button" aria-controls={id} aria-label={visible ? 'Hide password' : 'Show password'}
         onPointerDown={event => {
-          if (document.activeElement === input.current) event.preventDefault();
+          if (event.pointerType === 'mouse' && document.activeElement === input.current) event.preventDefault();
         }}
         onClick={() => setVisible(value => !value)}>
         {visible ? <EyeOff size={18} aria-hidden="true" /> : <Eye size={18} aria-hidden="true" />}
