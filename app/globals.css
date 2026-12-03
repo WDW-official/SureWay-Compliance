@@ -3607,16 +3607,6 @@ textarea{
   .admin-sidebar nav:not(.expanded){display:none}
   .admin-identity{margin:2px 0 8px}
   .admin-nav-items{padding-bottom:6px}
-}
-@media(max-width:560px){
-  .admin-header,.admin-header-actions{gap:8px}
-  .admin-brand,.admin-brand .brand{min-width:0}
-  .admin-brand>span{display:none}
-  .admin-header-actions .admin-control{padding-inline:8px}
-  .admin-leads{grid-template-columns:minmax(0,1fr)}
-  .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-  .admin-metric{padding:12px}
-  .admin-metric strong{font-size:25px}
   .admin-filter-bar{
     display:grid;
     grid-template-columns:repeat(2,minmax(0,1fr));
@@ -3627,6 +3617,9 @@ textarea{
     grid-template-columns:minmax(0,1fr)
   }
   .admin-filter-bar>label:only-child,.admin-order-search>label:first-child{
+    grid-column:1/-1
+  }
+  .admin-filter-bar:has(>label>input[type=date])>label:not(:has(>input[type=date])){
     grid-column:1/-1
   }
   .admin-filter-bar :is(input,select){
@@ -3641,8 +3634,19 @@ textarea{
     white-space:normal
   }
 }
+@media(max-width:560px){
+  .admin-header,.admin-header-actions{gap:8px}
+  .admin-brand,.admin-brand .brand{min-width:0}
+  .admin-brand>span{display:none}
+  .admin-header-actions .admin-control{padding-inline:8px}
+  .admin-leads{grid-template-columns:minmax(0,1fr)}
+  .admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+  .admin-metric{padding:12px}
+  .admin-metric strong{font-size:25px}
+}
 @media(max-width:380px){
-  .admin-filter-bar{grid-template-columns:minmax(0,1fr)}
+  .admin-filter-bar:not(:has(>label>input[type=date])){grid-template-columns:minmax(0,1fr)}
+  .admin-filter-bar input[type=date]{padding-inline:6px}
 }
 @media(max-width:760px),(pointer:coarse){
   /* Keep iOS Safari from zooming when an admin field receives focus. */
