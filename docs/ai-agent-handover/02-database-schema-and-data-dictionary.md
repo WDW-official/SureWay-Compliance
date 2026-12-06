@@ -23,7 +23,7 @@ One record per retail order with embedded contact, vehicle, quote, payment and r
 | `cancelledAt`, `documentsCreatedAt` | Optional BSON dates | Cancellation and document-creation markers. |
 | `fulfillmentRevision`, `history` | Optional integer and array of `{status, at}` | Optimistic version check and fulfilment transition history. History lacks individual actor identity. |
 | `refund` | Optional embedded object | `reference` and `reason` strings, positive integer `amountKobo`, `status`, BSON `requestedAt`, optional numeric `providerId` and BSON `checkedAt`. One application-created refund per order. |
-| `testCheckout` | Optional boolean | True for explicit localhost test orders. No normal submission marker is written for these orders. |
+| `paymentMode` | `test` or `live` | Paystack environment inferred from the key at order creation. Legacy orders can have a boolean test marker. Both modes queue normal submissions. |
 | Archive fields | See below | Normal order writer sets `submissionState=pending` and `submissionAttempts=0`. |
 
 ## enquiries

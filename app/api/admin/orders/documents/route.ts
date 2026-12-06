@@ -61,7 +61,7 @@ export async function POST(request: Request) {
       $set: { documents: files, updatedAt: now }, $inc: { fulfillmentRevision: 1 }
     });
     if (!saved.matchedCount) return conflict('The order changed. Refresh the document before trying again.');
-    if (input.action === 'release' && !order.testCheckout) {
+    if (input.action === 'release') {
       await queue(`release-${input.reference}-${input.documentId}`, input.email,
         `SureWay: document available · ${input.reference}`,
         `An approved document is available for your order ${input.reference}. Track it at ${process.env.APP_URL}.`,

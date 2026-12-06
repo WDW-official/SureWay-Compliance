@@ -36,10 +36,15 @@ const textPart = z.object({ type: z.literal('output_text'), text: z.string() });
 export function operationsAgentConfig() {
   const key = process.env.OPENAI_API_KEY?.trim();
   const model = process.env.OPENAI_MODEL?.trim();
-  if (process.env.NODE_ENV !== 'development' || process.env.OPENAI_AGENT_ENABLED !== 'true' || !key || !model) return null;
+  const agentId = process.env.OPENAI_MASTER_AGENT_ID?.trim() || process.env.OPENAI_AGENT_ID?.trim();
+  const projectId = process.env.OPENAI_PROJECT_ID?.trim();
+  if (process.env.NODE_ENV !== 'development' || process.env.OPENAI_AGENT_ENABLED !== 'true' || !key) return null;
   try {
     const { protocol, hostname } = new URL(process.env.APP_URL ?? '');
-    return protocol === 'http:' && ['localhost', '127.0.0.1'].includes(hostname) ? { key, model } : null;
+    if (protocol !== 'http:' || !['localhost', '127.0.0.1'].includes(hostname)) return null;
+    if (agentId) return /^agent_[A-Za-z0-9_-]+$/.test(agentId) && agentId.length <= 64
+      ? { mode: 'hosted' as const, key, agentId, ...(projectId && { projectId }) } : null;
+    return model ? { mode: 'responses' as const, key, model } : null;
   } catch {
     return null;
   }

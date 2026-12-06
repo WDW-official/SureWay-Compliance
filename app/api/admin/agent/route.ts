@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { requireStaff } from '@/lib/staff';
 import { failure, limit, sameOrigin } from '@/lib/server';
 import { answerOperationsQuestion, operationsAgentConfig } from '@/lib/openai-operations';
+import { HostedAgentError, runHostedAgent } from '@/lib/openai-hosted-agent';
 
 const input = z.strictObject({
   question: z.string().trim().min(1).max(500).refine(text =>
@@ -14,7 +15,7 @@ export async function GET() {
   try {
     await requireStaff('agent:sandbox');
     const config = operationsAgentConfig();
-    return Response.json({ enabled: !!config, model: config?.model ?? null }, { headers });
+    return Response.json({ enabled: !!config, mode: config?.mode ?? null, model: config?.mode === 'responses' ? config.model : null }, { headers });
   } catch (error) {
     return failure(error);
   }
@@ -34,12 +35,16 @@ export async function POST(request: Request) {
     const parsed = input.safeParse(JSON.parse(body));
     if (!parsed.success) return Response.json({ error: parsed.error.issues[0].message }, { status: 400, headers });
     try {
-      const result = await answerOperationsQuestion(parsed.data.question, config);
-      console.info('agent_sandbox_run', { actor: staff.id, model: config.model, usage: result.usage, outcome: 'completed' });
+      const result = config.mode === 'hosted'
+        ? await runHostedAgent(parsed.data.question, config)
+        : await answerOperationsQuestion(parsed.data.question, config);
+      console.info('agent_sandbox_run', { actor: staff.id, mode: config.mode, usage: result.usage, outcome: 'completed' });
       return Response.json(result, { headers });
-    } catch {
-      console.warn('agent_sandbox_run', { actor: staff.id, model: config.model, outcome: 'failed' });
-      return Response.json({ error: 'OpenAI could not complete the sandbox run. Check the project key and model access.' }, { status: 502, headers });
+    } catch (error) {
+      console.warn('agent_sandbox_run', { actor: staff.id, mode: config.mode, outcome: 'failed' });
+      return Response.json({
+        error: error instanceof HostedAgentError ? error.message : 'OpenAI could not complete the sandbox run. Check the project configuration.'
+      }, { status: 502, headers });
     }
   } catch (error) {
     return failure(error);

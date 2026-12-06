@@ -14,7 +14,7 @@ const examples = [
 ];
 
 export default function AdminAgent() {
-  const [config, setConfig] = useState<{ enabled: boolean; model: string | null }>();
+  const [config, setConfig] = useState<{ enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null }>();
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
@@ -51,14 +51,15 @@ export default function AdminAgent() {
     }
   }
 
+  const hosted = config?.mode === 'hosted';
   return <section className="admin-panel" aria-labelledby="master-agent-title">
     <h2 id="master-agent-title">Master Operations Agent</h2>
-    <p className="admin-source">Local sandbox · Fictional orders and public SureWay pricing</p>
-    {config ? <p>{config.enabled ? 'Ready · ' + config.model : 'Sandbox unavailable. Enable it on your localhost development server.'}</p> : !error && <p role="status">Checking access…</p>}
+    <p className="admin-source">{hosted ? 'Local sandbox · Saved OpenAI agent · Text-only' : 'Local sandbox · Fictional orders and public SureWay pricing'}</p>
+    {config ? <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check your localhost development configuration.'}</p> : !error && <p role="status">Checking access…</p>}
     {config?.enabled && <>
-      <div className="admin-filters">
+      {!hosted && <div className="admin-filters">
         {examples.map(example => <button key={example} className="text-link" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
-      </div>
+      </div>}
       <form className="stacked-form" onSubmit={ask}>
         <label>Question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
         <p className="admin-source">Questions go to OpenAI. Use fictional details and keep credentials out.</p>

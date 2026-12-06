@@ -33,7 +33,9 @@ Staff sign in at `/admin` on any device with the email and password for their ex
 
 The retail overview and B2C register use MongoDB and support Lagos date filters, order search, status drill-down, and pagination. Staff roles control server access to orders, enquiries, notifications, refunds and staff management.
 
-The super-admin **AI Operations Centre** includes a localhost development sandbox for the Master Operations Agent. Set `OPENAI_AGENT_ENABLED=true`, `OPENAI_API_KEY` from a dedicated test project, and `OPENAI_MODEL`, then restart development. The sandbox uses the OpenAI Responses API with response storage disabled. It can read synthetic order counts and the public catalogue. Provider calls consume API usage. Runs log only actor, model, outcome and token metadata in the app logs. The assistant does not read customer records or have tools for external dispatch or financial operations.
+The super-admin **AI Operations Centre** includes a localhost development sandbox for the Master Operations Agent. Set `OPENAI_AGENT_ENABLED=true` and `OPENAI_API_KEY` from a development project, then restart the dev server. A saved OpenAI Agents API ID in `OPENAI_AGENT_ID` selects the hosted agent and its saved model. The key needs session creation and deletion access in the same OpenAI project. Hosted runs are text-only, override the saved tool list with an empty list, and use a fresh session with a 5-cent USD session limit. The app requests session deletion after each run. Use synthetic questions only.
+
+With `OPENAI_AGENT_ID` blank, `OPENAI_MODEL` selects the existing Responses API sandbox. That sandbox uses synthetic order counts and the public catalogue with response storage disabled. Both modes consume API usage and log actor, mode, outcome and available token counts.
 
 Operations staff attach output files for QA while an order is in processing. QA records a decision on each version. Management can then release an approved version after checking the recipient email. Release makes the file visible in customer tracking and queues an email for a live order. Unreviewed legacy attachments require review before they reappear in tracking. Previously sent signed links expire independently. Paystack verification controls payment confirmation.
 
@@ -60,7 +62,7 @@ The worker processes one submission per invocation, alternating priority between
 ## Production setup
 
 1. Deploy the complete Next.js app to a **Node.js host** with MongoDB TCP access, such as Vercel or a Node container. This is a full-stack app and is not a static export. Standard Cloudflare Workers/Sites hosting does not provide the raw MongoDB TCP access this application requires.
-2. Set deployment secrets through the host's secret manager and set `APP_URL` to the canonical HTTPS origin. Staff sign-in sessions use `ADMIN_SESSION_SECRET`. The existing live checkout check also expects the legacy `ADMIN_PASSWORD` environment value.
+2. Set deployment secrets through the host's secret manager and set `APP_URL` to the canonical HTTPS origin. Staff sign-in sessions use `ADMIN_SESSION_SECRET`.
 3. Configure a MongoDB database and allow access from the application host. Unique order/reference indexes and expiring rate-limit indexes are created automatically on the first database connection. Keep regular backups and set your organization's retention policy.
 4. Use a Cloudinary account that supports authenticated raw assets. Files are uploaded with random IDs as `authenticated`, not public assets. Downloads are signed and expire after 24 hours. Customers can obtain fresh links through order tracking. Uploaded but abandoned files remain in Cloudinary; apply a retention/cleanup policy before production use.
 5. Add a Paystack **test** secret key initially. In Paystack, set the webhook to `https://YOUR_DOMAIN/api/payments/webhook`. The callback is `https://YOUR_DOMAIN/payment/return`. Payment initialization and amount calculations occur server-side. Payment verification checks status, reference, amount in kobo and NGN currency. Webhooks are authenticated with HMAC-SHA512; repeated success events use idempotent notification keys.
@@ -68,8 +70,7 @@ The worker processes one submission per invocation, alternating priority between
 7. Configure Meta WhatsApp Cloud API and an approved **utility template** with two body text parameters: notification subject, and notification body/document links. The recipient must be able to receive that approved template. International phone format is recommended; a leading Nigerian `0` is converted to `234` for sending. The customer's chosen channel controls delivery of completed documents. Submission receipts go to both email and WhatsApp; transactional payment confirmation is emailed.
 8. Schedule an authenticated POST to `/api/jobs/notifications` every minute using `Authorization: Bearer YOUR_CRON_SECRET`. The durable MongoDB queue retries pending jobs up to ten attempts; failed provider configuration is shown in the staff workspace. Delivery uses a lease to avoid simultaneous processing. Provider timeouts can still lead to duplicate WhatsApp messages; Resend requests use idempotency keys.
 9. Configure Google Drive using the setup above.
-10. **Confirm pricing before launch.** `lib/catalog.ts` uses the supplied vehicle-specific rates, ₦5,000 Lagos delivery, and two insurance options. Pickup uses the bus, truck and van rates for its available services. Heavy Duty Permit is available for buses, trucks and vans. VAT is calculated on document service charges, and insurance-only orders have no delivery fee. Confirm these assumptions, permit eligibility, and the insurance fulfillment process before setting `PRICING_CONFIRMED=true`. Registration and unlisted vehicle types use the enquiry flow for quotes.
-11. Complete the launch checks below. The site switches out of preview only when all required live-service variables are present and pricing is confirmed.
+10. **Confirm pricing before launch.** `lib/catalog.ts` uses the supplied vehicle-specific rates, ₦5,000 Lagos delivery, and two insurance options. Pickup uses the bus, truck and van rates for its available services. Heavy Duty Permit is available for buses, trucks and vans. VAT is calculated on document service charges, and insurance-only orders have no delivery fee. Confirm these assumptions, permit eligibility, and the insurance fulfillment process before configuring the production Paystack key. Registration and unlisted vehicle types use the enquiry flow for quotes.
 
 ### Optional WhatsApp webhook
 
@@ -87,7 +88,7 @@ The endpoint acknowledges signed events. Incoming replies and delivery statuses 
 
 ## Validation
 
-For localhost development, set `LOCAL_PAYSTACK_TEST=true` with a Paystack test key, configured MongoDB and confirmed pricing. This saves marked test orders in admin and opens hosted Paystack test checkout. Test orders skip the Drive archive and all order notifications. Use synthetic details. Production builds use the normal checkout readiness checks.
+Set `PAYSTACK_SECRET_KEY` to an `sk_test_…` or `sk_live_…` key to select the Paystack environment. Both run the same order, archive, notification, document and admin workflows. Drive and messaging use the configured providers, so use synthetic order details and controlled recipients when testing. Each order's payment environment is retained for verification and refunds after key rotation. With no recognized key, checkout stays in preview.
 
 ```sh
 npm run typecheck
@@ -116,3 +117,11 @@ The collection point, regulatory eligibility, processing timelines and delivery 
 - `lib/paystack.ts`: server-side payment verification.
 - `lib/notifications.ts`: durable email/WhatsApp delivery queue.
 - `tests/pricing.test.ts`: pricing and validation checks.
+
+### B2C agent pilot
+
+Enable `OPENAI_B2C_PILOT_ENABLED=true` only with local Paystack test checkout and a saved OpenAI agent. Use synthetic orders and test payment details. The backend queues an assessment in the same MongoDB update that records the first verified payment. A background task sends service categories, vehicle category, declared upload types and the customer confirmation flag to the agent. The assessment has no access to document contents, contact details or transaction identifiers.
+
+In **Admin → B2C operations**, open the test order and use **Refresh assessment** to see its progress. A Super Admin can accept or dismiss the recommendation. The decision is recorded before the agent acknowledges it. The timeline includes payment, assessment, review, and failure events. **Run pending assessment** recovers a queued, failed, stale or expired run within the attempt budget. Assessment results and decisions do not alter fulfilment or release documents.
+
+Set `OPENAI_B2C_PILOT_EMAIL` only for an authorized test recipient. When set, the app queues a generic test email through the existing Resend worker. Verify actual provider delivery in Notifications. Leave this variable blank to run the pilot without sending email.

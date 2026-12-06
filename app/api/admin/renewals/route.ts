@@ -27,7 +27,7 @@ export async function GET(request: Request) {
       expired: { count: number }[];
       unknown: { count: number }[];
     }>([
-      { $match: { ...retailOrders, testCheckout: { $ne: true }, status: { $ne: 'cancelled' }, 'documents.release': { $exists: true } } },
+      { $match: { ...retailOrders, status: { $ne: 'cancelled' }, 'documents.release': { $exists: true } } },
       { $unwind: '$documents' },
       { $match: {
         'documents.review.state': 'approved',

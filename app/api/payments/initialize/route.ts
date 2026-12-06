@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, failure, hash, equal, requireCheckout, limit, sameOrigin } from '@/lib/server';
 import { paystack } from '@/lib/paystack';
+import { orderPaymentMode } from '@/lib/payment-mode';
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
@@ -15,13 +16,13 @@ export async function POST(request: Request) {
       reference
     });
     if (!order || !equal(hash(accessToken), order.accessTokenHash) || order.status !== 'payment_pending' ||
-        Boolean(order.testCheckout) !== (checkout === 'test')) throw new Error('Invalid payment request');
+        orderPaymentMode(order) !== checkout) throw new Error('Invalid payment request');
     const data = await paystack('/transaction/initialize', {
       email: order.email,
       amount: Math.round(order.total * 100),
       currency: 'NGN',
       reference: order.reference,
-      callback_url: `${process.env.APP_URL}/payment/return`,
+      callback_url: new URL('/payment/return', process.env.APP_URL || request.url).href,
       metadata: {
         order_reference: reference
       }

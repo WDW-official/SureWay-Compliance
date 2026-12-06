@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { failure, requireCheckout, limit } from '@/lib/server';
 import { paystack, settle } from '@/lib/paystack';
+export const maxDuration = 60;
 export async function GET(request: Request) {
   try {
     const checkout = requireCheckout();

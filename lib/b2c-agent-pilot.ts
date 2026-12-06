@@ -1,0 +1,187 @@
+import 'server-only';
+import { z } from 'zod';
+import type { Collection, Document } from 'mongodb';
+import { configuredPaymentMode, db, randomToken } from './server';
+import { operationsAgentConfig } from './openai-operations';
+import { runHostedAgent } from './openai-hosted-agent';
+import { refundPausesFulfillment } from './refunds';
+import { queue } from './notifications';
+import { requestKinds, requiredPermitUploads, services, uploadKinds, vehicleTypes } from './catalog';
+
+const assessmentSchema = z.strictObject({
+  findings: z.enum(['metadata_complete', 'needs_staff_check']),
+  nextStep: z.enum(['review_for_assignment', 'check_supporting_documents']),
+  summary: z.string().trim().min(1).max(450)
+});
+const acknowledgementSchema = z.strictObject({ summary: z.string().trim().min(1).max(450) });
+
+export function pilotConfig() {
+  if (process.env.OPENAI_B2C_PILOT_ENABLED !== 'true' || configuredPaymentMode() !== 'test') return null;
+  const agent = operationsAgentConfig();
+  return agent?.mode === 'hosted' ? agent : null;
+}
+
+export function newPaidReview(createdAt: Date | undefined, paidAt: Date) {
+  return {
+    state: 'queued',
+    runId: randomToken(),
+    attempts: 0,
+    history: [{ action: 'order_received', at: createdAt ?? paidAt }, { action: 'payment_verified', at: paidAt }, { action: 'assessment_queued', at: paidAt }]
+  };
+}
+
+export function buildPilotInput(order: Document) {
+  const serviceIds = Array.isArray(order.services) ? order.services : [];
+  const uploads = Array.isArray(order.uploads) ? order.uploads : [];
+  const requests = {
+    cmr: requestKinds.find(kind => kind === order.requests?.cmr),
+    tint: requestKinds.find(kind => kind === order.requests?.tint)
+  };
+  const evidence = requiredPermitUploads(serviceIds, requests);
+  const supportingDocumentTypes = uploadKinds.filter(kind => uploads.some(file => file?.documentType === kind));
+  return {
+    testOrder: true,
+    paymentVerified: true,
+    vehicleType: vehicleTypes.find(type => type === order.vehicleType) ?? null,
+    services: services.filter(service => serviceIds.includes(service.id)).map(service => service.name),
+    supportingDocumentTypes,
+    permitRequests: requests,
+    permitEvidence: evidence.permits.length ? {
+      acceptableDocumentTypes: evidence.kinds,
+      evidenceTypePresent: supportingDocumentTypes.some(kind => evidence.kinds.some(allowed => allowed === kind))
+    } : null,
+    customerConfirmedVehicleMatch: order.documentsBelongToVehicle === true
+  };
+}
+
+const eligible = { customerType: 'b2c',
+  $and: [{ $or: [{ paymentMode: 'test' }, { paymentMode: { $exists: false }, testCheckout: true }] }],
+  paidAt: { $type: 'date' as const },
+  paystackTransactionId: { $type: 'string' as const, $ne: '' }, status: { $in: ['paid', 'processing'] } };
+
+export async function requestPilotAssessment(
+  config: { key: string; agentId: string; projectId?: string },
+  input: ReturnType<typeof buildPilotInput>,
+  decision?: 'accept' | 'dismiss',
+  request = fetch
+) {
+  if (decision) {
+    const result = await runHostedAgent(
+      'A SureWay administrator reviewed a synthetic order assessment. Acknowledge this decision briefly. Do not perform actions. ' +
+      JSON.stringify({ input, decision }),
+      { ...config, timeoutMs: 45000, outputSchema: z.toJSONSchema(acknowledgementSchema) }, request
+    );
+    return acknowledgementSchema.parse(JSON.parse(result.answer));
+  }
+  const result = await runHostedAgent(
+    'Assess the following synthetic SureWay test order using only the supplied metadata. No document contents are available. ' +
+    'Recommend a next step for staff. Do not approve, assign, send, or mark any order complete. ' + JSON.stringify(input),
+    { ...config, timeoutMs: 45000, outputSchema: z.toJSONSchema(assessmentSchema) }, request
+  );
+  return assessmentSchema.parse(JSON.parse(result.answer));
+}
+
+export async function processPaidReview(reference: string) {
+  const config = pilotConfig();
+  if (!config) return;
+  const orders = (await db()).collection('orders');
+  const processed = await executePaidReview(orders, reference, (input, decision) => requestPilotAssessment(config, input, decision));
+  const email = z.email().safeParse(process.env.OPENAI_B2C_PILOT_EMAIL?.trim());
+  if (!processed || !email.success) return;
+  const awaiting = await orders.findOne({ reference, ...eligible, 'aiReview.state': 'awaiting_review' }, { projection: { _id: 1 } });
+  if (!awaiting) return;
+  await queue('pilot-review-' + reference, email.data, 'SureWay test assessment is ready',
+    'A synthetic B2C assessment is ready to review in the local SureWay admin workspace. Test notification only.');
+  await orders.updateOne({ _id: awaiting._id, 'aiReview.notificationQueuedAt': { $exists: false } }, {
+    $set: { 'aiReview.notificationQueuedAt': new Date() },
+    $push: { 'aiReview.history': { action: 'test_email_queued', at: new Date() } } as never
+  });
+}
+
+export async function executePaidReview(
+  orders: Pick<Collection<Document>, 'findOneAndUpdate' | 'updateOne'>, reference: string,
+  assess: (input: ReturnType<typeof buildPilotInput>, decision?: 'accept' | 'dismiss') => Promise<z.infer<typeof assessmentSchema> | z.infer<typeof acknowledgementSchema>>
+) {
+  const now = new Date();
+  const runId = randomToken();
+  const order = await orders.findOneAndUpdate({
+    reference, ...eligible, 'aiReview.attempts': { $lt: 4 },
+    $or: [
+      { 'aiReview.state': { $in: ['queued', 'followup_queued'] } },
+      { 'aiReview.state': 'running', 'aiReview.lockUntil': { $lte: now } }
+    ]
+  } as never, {
+    $set: { 'aiReview.state': 'running', 'aiReview.runId': runId, 'aiReview.lockUntil': new Date(now.getTime() + 60000) },
+    $inc: { 'aiReview.attempts': 1 },
+    $push: { 'aiReview.history': { action: 'agent_started', at: now } } as never
+  }, { returnDocument: 'after' });
+  if (!order) return false;
+  const run = { _id: order._id, 'aiReview.runId': runId };
+  const startedAtRevision = order.fulfillmentRevision ?? null;
+  const decision = order.aiReview.decision?.value as 'accept' | 'dismiss' | undefined;
+  async function fail(state: 'failed' | 'stale') {
+    await orders.updateOne(run, {
+      $set: { 'aiReview.state': state },
+      $unset: { 'aiReview.lockUntil': '' },
+      $push: { 'aiReview.history': { action: state === 'failed' ? 'agent_failed' : 'order_changed', at: new Date() } } as never
+    });
+  }
+  if (refundPausesFulfillment(order.refund, order.total)) { await fail('stale'); return false; }
+  let assessment;
+  try {
+    assessment = await assess(buildPilotInput(order), decision);
+  } catch {
+    await fail('failed');
+    return false;
+  }
+  const nowFinished = new Date();
+  const saved = await orders.updateOne({ ...run, status: order.status, fulfillmentRevision: startedAtRevision }, {
+    $set: decision ? {
+      'aiReview.state': 'reviewed', 'aiReview.acknowledgement': assessment.summary
+    } : {
+      'aiReview.state': 'awaiting_review', 'aiReview.assessment': assessment,
+      'aiReview.assessedRevision': startedAtRevision, 'aiReview.assessedStatus': order.status
+    },
+    $unset: { 'aiReview.lockUntil': '' },
+    $push: { 'aiReview.history': { action: decision ? 'agent_acknowledged_decision' : 'assessment_ready', at: nowFinished } } as never
+  });
+  if (!saved.matchedCount) { await fail('stale'); return false; }
+  return !decision;
+}
+
+export async function reviewPilotOrder(
+  reference: string, runId: string, staffId: string, decision: 'accept' | 'dismiss' | 'retry',
+  storage?: Pick<Collection<Document>, 'findOne' | 'updateOne'>
+) {
+  const orders = storage ?? (await db()).collection('orders');
+  const key = { reference, ...eligible, 'aiReview.runId': runId };
+  const now = new Date();
+  if (decision === 'retry') {
+    const result = await orders.updateOne({
+      ...key, 'aiReview.attempts': { $lt: 4 },
+      $or: [{ 'aiReview.state': { $in: ['queued', 'followup_queued', 'failed', 'stale'] } }, { 'aiReview.state': 'running', 'aiReview.lockUntil': { $lte: now } }]
+    }, {
+      $set: { 'aiReview.state': 'queued' },
+      $push: { 'aiReview.history': { action: 'retry_requested', by: staffId, at: now } } as never
+    });
+    return !!result.matchedCount;
+  }
+  const order = await orders.findOne({ ...key, 'aiReview.state': 'awaiting_review' });
+  if (!order || refundPausesFulfillment(order.refund, order.total)) return false;
+  const review = order.aiReview;
+  if (order.status !== review.assessedStatus || (order.fulfillmentRevision ?? null) !== review.assessedRevision) {
+    await orders.updateOne({ ...key, 'aiReview.state': 'awaiting_review' }, {
+      $set: { 'aiReview.state': 'stale' },
+      $push: { 'aiReview.history': { action: 'order_changed', at: now } } as never
+    });
+    return false;
+  }
+  const result = await orders.updateOne({
+    ...key, 'aiReview.state': 'awaiting_review',
+    status: review.assessedStatus, fulfillmentRevision: review.assessedRevision
+  }, {
+    $set: { 'aiReview.state': 'followup_queued', 'aiReview.decision': { value: decision, by: staffId, at: now } },
+    $push: { 'aiReview.history': { action: 'staff_' + decision, by: staffId, at: now } } as never
+  });
+  return !!result.matchedCount;
+}

@@ -2,6 +2,7 @@ import 'server-only';
 import { MongoClient } from 'mongodb';
 import { createHmac, randomBytes, timingSafeEqual, createHash } from 'node:crypto';
 import { NextResponse } from 'next/server';
+import { paystackKeyMode } from './payment-mode';
 let client: Promise<MongoClient> | undefined;
 let indexReady: Promise<unknown> | undefined;
 export async function db() {
@@ -34,18 +35,7 @@ export async function db() {
   await indexReady;
   return database;
 }
-export const isLive = () => !!(process.env.GOOGLE_DRIVE_CLIENT_ID && process.env.GOOGLE_DRIVE_CLIENT_SECRET && process.env.GOOGLE_DRIVE_REFRESH_TOKEN && process.env.GOOGLE_DRIVE_FOLDER_ID && process.env.MONGODB_URI && process.env.PAYSTACK_SECRET_KEY && process.env.APP_URL && process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY && process.env.CLOUDINARY_API_SECRET && (process.env.ADMIN_SESSION_SECRET?.length || 0) >= 32 && (process.env.ADMIN_PASSWORD?.length || 0) >= 16 && process.env.RESEND_API_KEY && process.env.EMAIL_FROM && process.env.TEAM_EMAIL && process.env.WHATSAPP_TOKEN && process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_TEMPLATE_NAME && process.env.PRICING_CONFIRMED === 'true');
-export function isLocalPaystackTest() {
-  if (process.env.NODE_ENV !== 'development' || process.env.LOCAL_PAYSTACK_TEST !== 'true' ||
-      !process.env.PAYSTACK_SECRET_KEY?.startsWith('sk_test_') ||
-      !process.env.MONGODB_URI || process.env.PRICING_CONFIRMED !== 'true') return false;
-  try {
-    const origin = new URL(process.env.APP_URL ?? '');
-    return origin.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(origin.hostname);
-  } catch {
-    return false;
-  }
-}
+export const configuredPaymentMode = () => paystackKeyMode(process.env.PAYSTACK_SECRET_KEY);
 export const randomToken = () => randomBytes(24).toString('hex');
 export const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 export function equal(a: string, b: string) {
@@ -73,10 +63,21 @@ export function sameOrigin(request: Request) {
   const origin = request.headers.get('origin');
   if (!origin || origin !== new URL(process.env.APP_URL || request.url).origin) throw new Error('Request origin is not allowed.');
 }
-export async function limit(request: Request, key: string, max = 15) {
+export class RateLimitExceededError extends Error {}
+
+export async function limit(request: Request, key: string, max = 15, timeoutMs?: number) {
   const ip = (request.headers.get('x-forwarded-for')?.split(',')[0] || 'local').trim();
   const minute = Math.floor(Date.now() / 60000);
-  const database = await db();
+  const startedAt = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const database = await (timeoutMs === undefined ? db() : Promise.race([
+    db(),
+    new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Rate limit database connection timed out.')), timeoutMs);
+    })
+  ])).finally(() => clearTimeout(timer));
+  const remaining = timeoutMs === undefined ? undefined : timeoutMs - (Date.now() - startedAt);
+  if (remaining !== undefined && remaining <= 0) throw new Error('Rate limit database connection timed out.');
   const result = await database.collection<{
     _id: string;
     count: number;
@@ -92,9 +93,10 @@ export async function limit(request: Request, key: string, max = 15) {
     }
   }, {
     upsert: true,
-    returnDocument: 'after'
+    returnDocument: 'after',
+    ...(remaining !== undefined && { timeoutMS: remaining })
   });
-  if ((result?.count || 0) > max) throw new Error('Too many requests. Please try again in a minute.');
+  if ((result?.count || 0) > max) throw new RateLimitExceededError('Too many requests. Please try again in a minute.');
 }
 export function failure(e: unknown) {
   const text = e instanceof Error ? e.message : 'Request failed';
@@ -106,9 +108,9 @@ export function failure(e: unknown) {
   });
 }
 export function requireCheckout() {
-  if (isLocalPaystackTest()) return 'test';
-  if (!isLive()) throw new Error('Live ordering is not configured yet. Please use preview mode.');
-  return 'live';
+  const mode = configuredPaymentMode();
+  if (!mode) throw new Error('Paystack checkout is not configured yet.');
+  return mode;
 }
 export async function indexes() {
   await db();

@@ -2,7 +2,8 @@ import { requireStaff } from '@/lib/staff';
 import { z } from 'zod';
 import { paystack } from '@/lib/paystack';
 import { retailOrders } from '@/lib/admin-orders';
-import { db, failure, isLocalPaystackTest, limit, sameOrigin } from '@/lib/server';
+import { db, failure, limit, requireCheckout, sameOrigin } from '@/lib/server';
+import { orderPaymentMode } from '@/lib/payment-mode';
 
 const reference = z.string().regex(/^SW-[A-F0-9]{16}$/);
 const requestSchema = z.discriminatedUnion('action', [
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     sameOrigin(request);
     const staff = await requireStaff('refunds');
     await limit(request, 'admin-refund', 12);
-    if (!process.env.PAYSTACK_SECRET_KEY) return Response.json({ error: 'Paystack is not configured.' }, { status: 503 });
+    const paymentMode = requireCheckout();
     const parsed = requestSchema.safeParse(await request.json());
     if (!parsed.success) return Response.json({ error: 'Enter a valid refund amount and a reason of 10 to 250 characters.' }, { status: 400 });
 
@@ -49,8 +50,8 @@ export async function POST(request: Request) {
     const orders = (await db()).collection('orders');
     const order = await orders.findOne({ ...retailOrders, reference: input.reference });
     if (!order) return Response.json({ error: 'Order not found.' }, { status: 404 });
-    if (Boolean(order.testCheckout) !== isLocalPaystackTest()) {
-      return Response.json({ error: 'Switch to the matching checkout environment before refunding this order.' }, { status: 409 });
+    if (orderPaymentMode(order) !== paymentMode) {
+      return Response.json({ error: 'This refund requires the Paystack key for the mode in which the order was paid.' }, { status: 409 });
     }
     if (!order.paidAt || !order.paystackTransactionId) {
       return Response.json({ error: 'Refunds require a verified Paystack payment.' }, { status: 409 });

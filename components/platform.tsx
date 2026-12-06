@@ -76,7 +76,6 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     [panel, setPanel] = useState<Panel>(null),
     [step, setStep] = useState(1),
     [demo, setDemo] = useState(true),
-    [testCheckout, setTestCheckout] = useState(false),
     [busy, setBusy] = useState(false),
     [error, setError] = useState(''),
     [success, setSuccess] = useState('');
@@ -110,7 +109,6 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
       ? { kind: insuranceKind, vehicleValue: Number(vehicleValue) } : undefined;
   const hasDocuments = selected.length > 0;
   const needsDelivery = hasDocuments && delivery === 'delivery';
-  const previewCheckout = demo && !testCheckout;
   const totals = calculatePricing(selected, delivery, vehicle, insurance);
   const { permits, kinds: requiredUploadKinds } = requiredPermitUploads(selected, requests);
   const uploadRequirement = requiredUploadKinds.length === 1
@@ -121,7 +119,6 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
       if (c) {
         setDemo(c.demo);
-        setTestCheckout(c.testCheckout === true);
       }
     }).catch(() => {});
     try {
@@ -290,7 +287,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     setError('');
     setBusy(true);
     try {
-      if (previewCheckout) {
+      if (demo) {
         const reference = 'SW-DEMO-' + Date.now().toString(36).toUpperCase();
         const order = {
           reference,
@@ -423,7 +420,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     const reference = String(data.get('reference')).trim(),
       email = String(data.get('email')).trim();
     try {
-      if (previewCheckout || reference.toUpperCase().startsWith('SW-DEMO-')) {
+      if (demo || reference.toUpperCase().startsWith('SW-DEMO-')) {
         const orders = JSON.parse(localStorage.getItem('sureway-demo-orders') || '[]');
         const order = orders.find((o: {
           reference: string;
@@ -702,7 +699,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  <footer><div className="container footer-main"><div><BrandLogo footer /><p>A little less paperwork.<br />A little more peace of mind.</p></div><div className="footer-links"><a href="#services">Our services</a><a href="#how-it-works">How it works</a><button onClick={() => open('fleet')}>For organizations</button></div><div className="footer-links"><button onClick={() => open('track')}>Track your order</button><button onClick={() => open('support')}>Get support</button>{serviceDocumentLinks}<span><MapPin size={13} /> Lagos, Nigeria</span></div></div><div className="container footer-bottom"><span>© {new Date().getFullYear()} SureWay Compliance. All rights reserved.</span><span>Made for the road ahead. <ArrowUpRight size={12} /></span></div></footer>
  <button className="chat-button" onClick={() => open('support')} aria-label="Get help"><MessageCircle size={24} /><span className="chat-notification" /></button>
  {toast && <div className="toast" role="status"><CircleHelp size={18} />{toast}<button onClick={() => setToast('')} aria-label="Dismiss"><X size={16} /></button></div>}
- {demo && <div className="preview-badge"><span className="status-dot" /> {testCheckout ? 'Paystack test mode' : 'Preview mode'} <span>·</span> No live payments</div>}
+ {demo && <div className="preview-badge"><span className="status-dot" /> Preview mode <span>·</span> No live payments</div>}
  {menu && <div className="modal-backdrop mobile-menu-backdrop" onClick={() => setMenu(false)}><div className="mobile-menu" role="dialog" aria-modal="true" aria-label="Navigation" onClick={e => e.stopPropagation()}><div className="modal-top"><ModalLogo /><button ref={closeRef} onClick={() => setMenu(false)} aria-label="Close menu"><X /></button></div><h3>Vehicle documents</h3><div className="mobile-menu-feature"><button onClick={() => {
             setCategory('Essentials');
             scrollServices();
@@ -816,14 +813,13 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
    {hasDocuments && <>{needsDelivery ? customer.address : 'We’ll confirm the collection point when your documents are ready.'}<br /></>}
    Soft copies via {customer.channel === 'both' ? 'email & WhatsApp' : customer.channel} · {files.length} file{files.length === 1 ? '' : 's'} attached
   </span></div>
-  <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{testCheckout ? 'I confirm my details are correct and agree to save this test order in SureWay.' : previewCheckout ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
-  {testCheckout && <div className="demo-notice">Paystack test checkout. Use test details only. This order appears in admin without sending notifications or creating a Drive archive.</div>}
-  {previewCheckout && <div className="demo-notice">This is a preview. Your details stay in this browser and no payment will be taken. Fees are illustrative until confirmed by SureWay.</div>}
+  <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{demo ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
+  {demo && <div className="demo-notice">This is a preview. Your details stay in this browser and no payment will be taken. Fees are illustrative until confirmed by SureWay.</div>}
   <div className="modal-actions">
    <button className="back-button" onClick={() => { setError(''); setStep(2); }} disabled={busy}><ChevronLeft size={16} /> Back</button>
-   <button className="button" onClick={pay} disabled={!consent || busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <LockKeyhole size={15} />} {testCheckout ? `Test payment of ${money(totals.total, true)}` : previewCheckout ? 'Create preview order' : `Pay ${money(totals.total, true)}`}<ArrowRight size={16} /></button>
+   <button className="button" onClick={pay} disabled={!consent || busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <LockKeyhole size={15} />} {demo ? 'Create preview order' : `Pay ${money(totals.total, true)}`}<ArrowRight size={16} /></button>
   </div>
-  {!previewCheckout && <p className="modal-footnote">You’ll be redirected to Paystack to complete your payment securely.</p>}
+  {!demo && <p className="modal-footnote">You’ll be redirected to Paystack to complete your payment securely.</p>}
  </div>}
 
  </> : panel === 'track' ? <><h2 id="modal-title" className="modal-heading">

@@ -7,7 +7,7 @@ import { resolveUpload } from '@/lib/files';
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
-    const checkout = requireCheckout();
+    const paymentMode = requireCheckout();
     await limit(request, 'orders', 8);
     const parsed = orderSchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({
@@ -39,7 +39,9 @@ export async function POST(request: Request) {
       pricing,
       total: pricing.total,
       status: 'payment_pending',
-      ...(checkout === 'test' ? { testCheckout: true } : { submissionState: 'pending', submissionAttempts: 0 }),
+      paymentMode,
+      submissionState: 'pending',
+      submissionAttempts: 0,
       documents: [],
       createdAt: new Date(),
       updatedAt: new Date()

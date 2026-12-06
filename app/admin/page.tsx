@@ -20,7 +20,7 @@ type Archive = { driveFolderId?: string; submissionState?: string; submissionAtt
 type Row = {
   _id: string; reference: string; name: string; email: string; phone: string; plate: string; make: string;
   vehicleType?: string; status: string; total: number; services: string[]; delivery: string;
-  testCheckout?: boolean; paymentVerified: boolean; documentsCreated: boolean;
+  paymentVerified: boolean; documentsCreated: boolean;
 };
 type StaffDocument = {
   id: string; name: string; url: string; review?: { id: string; state: 'approved' | 'rejected'; note: string };
@@ -32,6 +32,12 @@ type Order = Row & Archive & {
   insurance?: { kind: string }; documents: StaffDocument[];
   uploads: { name: string; url: string; documentType?: UploadKind }[];
   refund?: { status: string; reference: string; amountKobo: number };
+  aiReview?: {
+    state: 'queued' | 'running' | 'awaiting_review' | 'followup_queued' | 'reviewed' | 'failed' | 'stale';
+    runId: string; attempts: number; lockUntil?: string;
+    assessment?: { findings: 'metadata_complete' | 'needs_staff_check'; nextStep: 'review_for_assignment' | 'check_supporting_documents'; summary: string };
+    acknowledgement?: string; history: { action: string; at: string }[];
+  };
 };
 type Lead = Archive & { _id: string; name: string; company?: string; email: string; phone: string; kind: string; status: string; message: string; documents: string[] };
 type Job = { key: string; subject: string; lastError?: string; attempts: number };
@@ -59,6 +65,19 @@ const renewalMetrics = [
   { band: 'upcoming', label: 'Upcoming renewals', icon: CalendarClock, tone: 'warning' },
   { band: 'expired', label: 'Expired documents', icon: FileClock, tone: 'danger' }
 ] as const;
+
+const assessmentStatus = {
+  queued: 'Waiting for assessment', running: 'Agent running', awaiting_review: 'Awaiting staff review',
+  followup_queued: 'Waiting for agent acknowledgement', reviewed: 'Staff review recorded',
+  failed: 'Agent run failed', stale: 'Order changed during review'
+};
+const assessmentEvents: Record<string, string> = {
+  order_received: 'Test order received', payment_verified: 'Test payment verified', assessment_queued: 'Assessment queued',
+  agent_started: 'Master Operations Agent started', assessment_ready: 'Assessment ready for staff review',
+  test_email_queued: 'Test email queued', staff_accept: 'Staff accepted the recommendation', staff_dismiss: 'Staff dismissed the recommendation',
+  agent_acknowledged_decision: 'Agent acknowledged the staff decision', agent_failed: 'Agent run failed',
+  order_changed: 'Order changed before review completed', retry_requested: 'Staff requested a retry'
+};
 
 function documentTypeName(id?: string) {
   return id === 'insurance' ? 'Motor vehicle insurance' : services.find(service => service.id === id)?.name ?? 'Unclassified';
@@ -174,6 +193,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
   const paid = Boolean(order.paidAt && order.paystackTransactionId);
   const held = order.status === 'cancelled' || refundPausesFulfillment(order.refund, order.total);
   const documentTypes = [...(order.services ?? []), ...(order.insurance ? ['insurance'] : [])];
+  const aiReview = can('agent:sandbox') && order.aiReview;
   async function update(path: string, options: RequestInit) {
     setBusy(true);
     setError('');
@@ -194,6 +214,32 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
     <p>{orderStatus(order.status, paid)} · {paid ? 'Verified payment' : 'Payment unverified'} · {money(order.total, true)}</p>
     <ArchiveStatus record={order} />
     {error && <p className="form-error" role="alert">{error}</p>}
+    {aiReview && <section className="admin-file">
+      <h3>AI assessment · Paystack test order</h3>
+      <p>{assessmentStatus[aiReview.state]}</p>
+      {aiReview.assessment && <>
+        <p>{aiReview.assessment.summary}</p>
+        <p className="admin-source">{aiReview.assessment.findings === 'metadata_complete' ? 'Required metadata available' : 'Metadata needs staff review'} · {
+          aiReview.assessment.nextStep === 'review_for_assignment' ? 'Review for assignment' : 'Check supporting documents'
+        }</p>
+      </>}
+      {aiReview.acknowledgement && <p>{aiReview.acknowledgement}</p>}
+      <div className="admin-filters">
+        <button type="button" className="admin-control" disabled={busy} onClick={() => void onChange(order).catch(() => setError('Could not refresh this order.'))}>Refresh assessment</button>
+        {aiReview.state === 'awaiting_review' && !held && <>
+          <button type="button" className="admin-control" disabled={busy} onClick={() => void action('agent-review', { runId: aiReview.runId, decision: 'accept' })}>Accept recommendation</button>
+          <button type="button" className="admin-control" disabled={busy} onClick={() => void action('agent-review', { runId: aiReview.runId, decision: 'dismiss' })}>Dismiss recommendation</button>
+        </>}
+        {!held && aiReview.attempts < 4 && (['queued', 'followup_queued', 'failed', 'stale'].includes(aiReview.state) ||
+          aiReview.state === 'running' && !!aiReview.lockUntil && Date.parse(aiReview.lockUntil) <= Date.now()) &&
+          <button type="button" className="admin-control" disabled={busy} onClick={() => void action('agent-review', { runId: aiReview.runId, decision: 'retry' })}>Run pending assessment</button>}
+      </div>
+      <details><summary>AI activity log</summary><ol>
+        {aiReview.history.map((entry, index) => <li key={index}>{new Intl.DateTimeFormat('en-NG', {
+          timeStyle: 'short', dateStyle: 'short', timeZone: 'Africa/Lagos'
+        }).format(new Date(entry.at))} · {assessmentEvents[entry.action] ?? entry.action}</li>)}
+      </ol></details>
+    </section>}
     <h3>Supporting uploads</h3>
     {order.uploads.length
       ? <ul className="admin-documents">{order.uploads.map((file, index) => <li key={index}><a href={file.url} target="_blank" rel="noreferrer"><FileText size={15} />{file.name}{file.documentType && ' · ' + uploadKindLabels[file.documentType]}</a></li>)}</ul>
@@ -520,7 +566,7 @@ export default function Admin() {
                 <button className="button button-small"><Search size={16} aria-hidden="true" /> Search</button>
               </form>
               {dashboard && (dashboard.orders.length ? <div className="admin-table" role="region" aria-label="Retail orders" tabIndex={0}><table><thead><tr><th scope="col">Order / customer</th><th scope="col">Vehicle / services</th><th scope="col">Amount / payment</th><th scope="col">Processing</th><th scope="col">Documents / delivery</th><th scope="col">Details</th></tr></thead>
-                <tbody>{dashboard.orders.map(row => <tr key={row._id}><td><b>{row.reference}</b>{row.testCheckout && <small>Paystack test</small>}<small>{row.name} · {row.email}</small><small>Contact unverified</small></td>
+                <tbody>{dashboard.orders.map(row => <tr key={row._id}><td><b>{row.reference}</b><small>{row.name} · {row.email}</small><small>Contact unverified</small></td>
                   <td>{row.make} · {row.plate}<small>{row.services?.map(id => services.find(service => service.id === id)?.name ?? id).join(', ') || 'Insurance'}</small></td>
                   <td><strong className="admin-amount">{money(row.total, true)}</strong><small>{row.paymentVerified ? 'Payment verified' : 'Payment unverified'}</small></td>
                   <td><span className="admin-status" data-tone={orderStatusTone(row.status, row.paymentVerified)}>{orderStatus(row.status, row.paymentVerified)}</span></td>

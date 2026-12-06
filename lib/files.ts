@@ -17,6 +17,13 @@ export type StoredFile = {
   resourceType: string;
   bytes: number;
 };
+export class UploadProviderError extends Error {
+  constructor(readonly timedOut: boolean, readonly providerStatus?: number) {
+    super(timedOut ? 'Document storage timed out. Please try uploading again.' :
+      'Document storage could not accept the file. Please try uploading again.');
+  }
+}
+
 export async function upload(file: File): Promise<StoredFile> {
   if (file.size > 10 * 1024 * 1024 || !file.size) throw new Error('Each file must be between 1 byte and 10 MB.');
   const buffer = Buffer.from(await file.arrayBuffer());
@@ -34,10 +41,16 @@ export async function upload(file: File): Promise<StoredFile> {
       resource_type: 'raw',
       type: 'authenticated',
       public_id: `sureway/${randomToken()}.${ext}`,
-      overwrite: false
+      overwrite: false,
+      timeout: 20000,
+      disable_promises: true
     }, (error, result) => {
-      if (error || !result) reject(new Error('Document upload failed. Please try again.'));else resolve(result);
+      if (error || !result) {
+        const status = typeof error?.http_code === 'number' ? error.http_code : undefined;
+        reject(new UploadProviderError(status === 499 || status === 408 || status === 504, status));
+      } else resolve(result);
     });
+    stream.once('error', () => reject(new UploadProviderError(false)));
     stream.end(buffer);
   });
   return {

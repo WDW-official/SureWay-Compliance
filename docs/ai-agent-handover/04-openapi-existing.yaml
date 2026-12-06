@@ -1006,11 +1006,8 @@ components:
       properties:
         demo:
           type: boolean
-        testCheckout:
-          type: boolean
       required:
       - demo
-      - testCheckout
     Download:
       type: object
       properties:
@@ -1798,8 +1795,9 @@ components:
         updatedAt:
           type: string
           format: date-time
-        testCheckout:
-          type: boolean
+        paymentMode:
+          type: string
+          enum: [test, live]
         paidAt:
           type: string
           format: date-time
