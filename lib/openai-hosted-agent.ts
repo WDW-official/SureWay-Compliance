@@ -128,3 +128,12 @@ export async function runHostedAgent(question: string, config: {
     }
   }
 }
+
+export function corporateAgentConfig() {
+  const key = process.env.OPENAI_API_KEY?.trim();
+  const agentId = process.env.OPENAI_MASTER_AGENT_ID?.trim() || process.env.OPENAI_AGENT_ID?.trim();
+  const projectId = process.env.OPENAI_PROJECT_ID?.trim();
+  if (process.env.OPENAI_CORPORATE_AGENT_ENABLED !== 'true' || !key || !agentId ||
+      !/^agent_[A-Za-z0-9_-]{1,58}$/.test(agentId)) return null;
+  return { key, agentId, ...(projectId && { projectId }) };
+}

@@ -4,6 +4,7 @@ import BrandLogo from '@/components/brand-logo';
 import AdminDateFilter from '@/components/admin-date-filter';
 import AdminAgent from '@/components/admin-agent';
 import CorporateRegister from '@/components/corporate-register';
+import CorporateAccountsAdmin from '@/components/corporate-accounts-admin';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import {
   ArrowRight, ArrowUpRight, Ban, Bell, Bot, CalendarClock, CheckCircle2, ChevronDown, ClipboardCheck,
@@ -583,6 +584,7 @@ export default function Admin() {
               </div>}
             </>}
           </>}
+          {tab === 'corporate' && allowed('staff') && <CorporateAccountsAdmin />}
           {corporateView && allowed('orders:read') && <CorporateRegister onViewRetail={() => { changeFilters({ segment: 'b2c', view: 'all' }); setTab('orders'); }} />}
           {tab === 'renewals' && allowed('orders:read') && <>
             <div className="admin-filters admin-filter-bar">

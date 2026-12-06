@@ -125,3 +125,21 @@ Enable `OPENAI_B2C_PILOT_ENABLED=true` only with local Paystack test checkout an
 In **Admin → B2C operations**, open the test order and use **Refresh assessment** to see its progress. A Super Admin can accept or dismiss the recommendation. The decision is recorded before the agent acknowledges it. The timeline includes payment, assessment, review, and failure events. **Run pending assessment** recovers a queued, failed, stale or expired run within the attempt budget. Assessment results and decisions do not alter fulfilment or release documents.
 
 Set `OPENAI_B2C_PILOT_EMAIL` only for an authorized test recipient. When set, the app queues a generic test email through the existing Resend worker. Verify actual provider delivery in Notifications. Leave this variable blank to run the pilot without sending email.
+
+### Corporate fleet pilot
+
+Company representatives register or sign in at `/corporate`. In **Admin → B2B operations**, a Super Admin verifies the representative and sets the agreed licence renewal price per vehicle. Corporate accounts and work are stored in MongoDB. The existing Google Sheets register keeps its own data source.
+
+Upload a plain `.xlsx` workbook of up to 512 KB and 1,000 vehicles. On the first sheet, use the following headers in this exact order.
+
+| Vehicle ID | Plate | Vehicle type | Licence expiry |
+| --- | --- | --- | --- |
+| FLEET-001 | ABC 123 XY | Car | 2027-01-31 |
+
+Use a stable text ID for each vehicle. The supported vehicle types are `Car`, `SUV`, `Pickup`, `Truck / van`, and `Bus`. Use an Excel date or `YYYY-MM-DD` for the expiry. Leave it blank when unknown. Reimporting an ID updates that vehicle. Omitting a vehicle leaves its existing record in place.
+
+Company representatives can quote up to 200 vehicles with a licence due within 30 days or already expired. They submit the quote to SureWay. A Super Admin records an approved credit reference before the backend creates one queued work item per vehicle. Staff can start each item individually. Both views use the same work record and show the current status after refresh.
+
+Set `OPENAI_CORPORATE_AGENT_ENABLED=true` to offer optional summaries. They use the configured hosted `OPENAI_MASTER_AGENT_ID` or `OPENAI_AGENT_ID` and `OPENAI_API_KEY`, with `OPENAI_PROJECT_ID` when required. The backend sends aggregate counts and enforces pricing, approval and work status independently.
+
+The pilot covers one representative, one service and an approved corporate credit workflow. Purchase orders, live payments, invoices, vendor assignments, QA, final document delivery and scheduled reminders are outside this pilot.

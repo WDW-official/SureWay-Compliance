@@ -1,0 +1,28 @@
+.header {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.dashboard {
+  display: grid;
+  gap: 18px;
+}
+
+.dashboard section {
+  max-width: none;
+}
+
+.dashboard :is(input, select),
+.signIn input {
+  font-size: 16px;
+}
+
+.dashboard input[type=file] {
+  max-width: 100%;
+}
