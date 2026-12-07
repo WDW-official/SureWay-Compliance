@@ -3,6 +3,7 @@
 import BrandLogo from '@/components/brand-logo';
 import AdminDateFilter from '@/components/admin-date-filter';
 import AdminAgent from '@/components/admin-agent';
+import AdminSkeleton from '@/components/admin-skeleton';
 import CorporateRegister from '@/components/corporate-register';
 import CorporateAccountsAdmin from '@/components/corporate-accounts-admin';
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
@@ -322,7 +323,8 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
 }
 
 export default function Admin() {
-  const [session, setSession] = useState<StaffSession | null>(null);
+  const [session, setSession] = useState<StaffSession | null>();
+  const [sessionError, setSessionError] = useState('');
   const sessionRequest = useRef<AbortController | null>(null);
   const [tab, setTab] = useState<Tab>('overview');
   const [navigation, showNavigation] = useState(false);
@@ -339,14 +341,16 @@ export default function Admin() {
   const [renewalsError, setRenewalsError] = useState('');
   const [leads, setLeads] = useState<Lead[] | null>(null);
   const [jobs, setJobs] = useState<Job[] | null>(null);
-  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [accounts, setAccounts] = useState<Account[] | null>(null);
   const [active, setActive] = useState<Order | null>(null);
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(false);
+  const [failedLoad, setFailedLoad] = useState<Tab | null>(null);
   const [error, setError] = useState('');
 
   const loadSession = useCallback(async () => {
     sessionRequest.current?.abort();
+    setSessionError('');
     const controller = new AbortController();
     sessionRequest.current = controller;
     const { signal } = controller;
@@ -361,12 +365,12 @@ export default function Admin() {
       const operator: StaffSession = await response.json();
       if (signal.aborted) return;
       setSession(operator);
-    } catch (error) {
-      if (!signal.aborted) throw error;
+    } catch {
+      if (!signal.aborted) setSessionError('Could not check your staff session. Try again.');
     }
   }, []);
   useEffect(() => {
-    void loadSession().catch(error => setError(error.message));
+    void loadSession();
     return () => sessionRequest.current?.abort();
   }, [loadSession]);
 
@@ -395,26 +399,34 @@ export default function Admin() {
   }, [navigation]);
 
   useEffect(() => {
-    if (!session) return;
+    const retail = (tab === 'overview' || tab === 'orders') && filters.segment === 'b2c' && session?.permissions.includes('orders:read');
+    if (!session || !retail && tab !== 'enquiries' && tab !== 'notifications' && tab !== 'staff') {
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     async function refresh() {
       setLoading(true);
+      setFailedLoad(null);
       setError('');
       try {
-        if (!session) return;
         const options = { signal: controller.signal };
-        if ((tab === 'overview' || tab === 'orders') && filters.segment === 'b2c' && session.permissions.includes('orders:read')) {
+        if (retail) {
           const query = new URLSearchParams({ ...filters, page: String(filters.page) });
-          setDashboard(await api<Dashboard>('/dashboard?' + query.toString(), options));
+          const data = await api<Dashboard>('/dashboard?' + query.toString(), options);
+          if (!controller.signal.aborted) setDashboard(data);
         } else if (tab === 'enquiries' || tab === 'notifications') {
           const data = await api<{ enquiries: Lead[]; notifications: Job[] }>('/enquiries', options);
-          setLeads(data.enquiries);
-          setJobs(data.notifications);
+          if (!controller.signal.aborted) { setLeads(data.enquiries); setJobs(data.notifications); }
         } else if (tab === 'staff') {
-          setAccounts(await api<Account[]>('/staff', options));
+          const data = await api<Account[]>('/staff', options);
+          if (!controller.signal.aborted) setAccounts(data);
         }
       } catch (error) {
-        if (!controller.signal.aborted) setError(error instanceof Error ? error.message : 'Could not load the dashboard.');
+        if (!controller.signal.aborted) {
+          setFailedLoad(tab);
+          setError(error instanceof Error ? error.message : 'Could not load the dashboard.');
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -424,7 +436,10 @@ export default function Admin() {
   }, [session, tab, filters, revision]);
 
   useEffect(() => {
-    if (!session?.permissions.includes('orders:read') || !(tab === 'renewals' || tab === 'overview' && filters.segment === 'b2c')) return;
+    if (!session?.permissions.includes('orders:read') || !(tab === 'renewals' || tab === 'overview' && filters.segment === 'b2c')) {
+      setRenewalsLoading(false);
+      return;
+    }
     const controller = new AbortController();
     setRenewalsLoading(true);
     setRenewalsError('');
@@ -462,6 +477,7 @@ export default function Admin() {
       await api('/login', json('POST', { email: values.get('email'), password: values.get('password') }));
       form.reset();
       setTab('overview');
+      setSession(undefined);
       await loadSession();
     });
   }
@@ -477,6 +493,7 @@ export default function Admin() {
   }
   function changeFilters(changes: Partial<Filters>) {
     setDashboard(null);
+    setFailedLoad(null);
     setFilters(value => ({ ...value, page: 1, ...changes }));
   }
   async function openOrder(reference: string) {
@@ -500,14 +517,32 @@ export default function Admin() {
   const corporateView = tab === 'corporate' || (tab === 'overview' || tab === 'orders') && filters.segment === 'b2b';
   const hasOrderFilters = Boolean(filters.q.trim() || filters.from || filters.to || filters.view !== 'all');
   const initials = session?.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  const dashboardPending = loading || (!dashboard && failedLoad !== tab);
+  const renewalsPending = renewalsLoading || (!renewals && !renewalsError);
+  const activeList = tab === 'staff' ? accounts : tab === 'notifications' ? jobs : leads;
+  const activeListPending = loading || (!activeList && failedLoad !== tab);
 
   return <div className="admin-app">
     <header className="admin-header"><div className="admin-brand"><BrandLogo href="/" /><span>Staff workspace</span></div>
       <div className="admin-header-actions"><a href="/" className="admin-control">Website <ArrowUpRight size={15} aria-hidden="true" /></a>
-        {session && <button className="admin-control" onClick={() => perform(async () => { await api('/logout', { method: 'POST' }); setActive(null); showNavigation(false); setSession(null); })}><LogOut size={16} aria-hidden="true" /> Sign out</button>}
+        {session && <button className="admin-control" onClick={() => perform(async () => {
+          await api('/logout', { method: 'POST' });
+          setActive(null); showNavigation(false); setDashboard(null); setRenewals(null); setRenewalsError('');
+          setLeads(null); setJobs(null); setAccounts(null); setFailedLoad(null); setSession(null);
+        })}><LogOut size={16} aria-hidden="true" /> Sign out</button>}
       </div>
     </header>
-    {!session ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>Staff sign-in</h1>
+    {session === undefined ? <div className="admin-shell">
+      <aside className="admin-sidebar admin-skeleton-sidebar" aria-hidden="true">
+        {Array.from({ length: 6 }, (_, index) => <span key={index} className="admin-skeleton-bar" />)}
+      </aside>
+      <main className="admin-main">
+        {sessionError ? <div className="admin-panel"><p className="form-error" role="alert">{sessionError}</p>
+          <button type="button" className="admin-control" onClick={() => void loadSession()}>Retry session check</button></div>
+          : <><div className="admin-skeleton-heading" aria-hidden="true"><span className="admin-skeleton-bar" /><span className="admin-skeleton-bar" /></div>
+            <AdminSkeleton variant="metrics" label="Checking your staff session" /></>}
+      </main>
+    </div> : session === null ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>Staff sign-in</h1>
       <p>Sign in with your staff account.</p>
       <form className="stacked-form" onSubmit={login}>
         <label>Email<input name="email" type="email" autoComplete="username" required /></label>
@@ -532,9 +567,8 @@ export default function Admin() {
         </aside>
         <main className="admin-main">
           <div className="admin-title"><h1>{activeTab?.label}</h1>
-            {!corporateView && <button className="admin-control" onClick={() => setRevision(value => value + 1)} disabled={loading || tab === 'renewals' && renewalsLoading}><RefreshCw size={16} aria-hidden="true" className={loading || tab === 'renewals' && renewalsLoading ? 'spin' : undefined} /> Refresh</button>}
+            {!corporateView && <button className="admin-control" onClick={() => setRevision(value => value + 1)} disabled={loading || tab === 'renewals' && renewalsLoading}><RefreshCw size={16} aria-hidden="true" /> Refresh</button>}
           </div>
-          {loading && <p className="admin-source" role="status">Loading…</p>}
           {(tab === 'overview' || tab === 'orders') && allowed('orders:read') && <>
             <div className="admin-filters admin-filter-bar">
               <label>Customer segment<select value={filters.segment} onChange={event => changeFilters({ segment: event.target.value === 'b2b' ? 'b2b' : 'b2c', view: 'all' })}><option value="b2c">B2C retail</option><option value="b2b">B2B corporate</option></select></label>
@@ -544,7 +578,8 @@ export default function Admin() {
               </>}
             </div>
             {filters.segment === 'b2c' && <p className="admin-source admin-filter-source">{dashboard?.source ?? 'Retail orders'}{dashboard && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(dashboard.refreshedAt)) + ' WAT'}</p>}
-            {tab === 'overview' && filters.segment === 'b2c' && <div className="admin-metrics">
+            {tab === 'overview' && filters.segment === 'b2c' && (dashboardPending || renewalsPending ?
+              <AdminSkeleton variant="metrics" label="Loading overview" /> : <div className="admin-metrics">
               {(Object.entries(orderViews) as [OrderView, string][]).map(([key, label]) => {
                 const { icon: Icon, tone } = metricStyles[key];
                 return <button key={key} type="button" className="admin-metric" disabled={!dashboard?.counts} onClick={() => { setSearch(''); changeFilters({ view: key, q: '' }); setTab('orders'); }}>
@@ -559,14 +594,14 @@ export default function Admin() {
                   <small>{renewalsError ? 'Could not load' : band === 'upcoming' ? 'Next 30 days' : 'Before today'}</small>
                 </button>)}
               <div className="admin-metric admin-metric-unavailable"><span className="admin-icon"><ShieldCheck size={20} aria-hidden="true" /></span><span className="admin-metric-label">Approvals awaiting action</span><small>Source unavailable</small></div>
-            </div>}
+            </div>)}
             {tab === 'orders' && filters.segment === 'b2c' && <>
               <form className="admin-filters admin-filter-bar admin-order-search" onSubmit={event => { event.preventDefault(); changeFilters({ q: search }); }}>
                 <label>Search orders<input type="search" value={search} maxLength={100} placeholder="Reference, contact or vehicle" onChange={event => setSearch(event.target.value)} /></label>
                 <label>Status<select value={filters.view} onChange={event => changeFilters({ view: event.target.value as OrderView })}>{Object.entries(orderViews).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
                 <button className="button button-small"><Search size={16} aria-hidden="true" /> Search</button>
               </form>
-              {dashboard && (dashboard.orders.length ? <div className="admin-table" role="region" aria-label="Retail orders" tabIndex={0}><table><thead><tr><th scope="col">Order / customer</th><th scope="col">Vehicle / services</th><th scope="col">Amount / payment</th><th scope="col">Processing</th><th scope="col">Documents / delivery</th><th scope="col">Details</th></tr></thead>
+              {dashboardPending ? <AdminSkeleton label="Loading retail orders" /> : dashboard && (dashboard.orders.length ? <div className="admin-table" role="region" aria-label="Retail orders" tabIndex={0}><table><thead><tr><th scope="col">Order / customer</th><th scope="col">Vehicle / services</th><th scope="col">Amount / payment</th><th scope="col">Processing</th><th scope="col">Documents / delivery</th><th scope="col">Details</th></tr></thead>
                 <tbody>{dashboard.orders.map(row => <tr key={row._id}><td><b>{row.reference}</b><small>{row.name} · {row.email}</small><small>Contact unverified</small></td>
                   <td>{row.make} · {row.plate}<small>{row.services?.map(id => services.find(service => service.id === id)?.name ?? id).join(', ') || 'Insurance'}</small></td>
                   <td><strong className="admin-amount">{money(row.total, true)}</strong><small>{row.paymentVerified ? 'Payment verified' : 'Payment unverified'}</small></td>
@@ -578,7 +613,7 @@ export default function Admin() {
                   ? <EmptyState icon={Search} title="No matching orders" description="Try a different search, date range, or order status."
                     action={{ label: 'Clear filters', onClick: () => { setSearch(''); changeFilters({ q: '', from: '', to: '', view: 'all' }); } }} />
                   : <EmptyState icon={Receipt} title="No retail orders yet" description="Customer orders will appear here after they’re placed." />))}
-              {dashboard && dashboard.total > 0 && <div className="admin-pagination"><span>{dashboard.total} orders · Page {dashboard.page} of {Math.max(1, Math.ceil(dashboard.total / dashboard.pageSize))}</span>
+              {!dashboardPending && dashboard && dashboard.total > 0 && <div className="admin-pagination"><span>{dashboard.total} orders · Page {dashboard.page} of {Math.max(1, Math.ceil(dashboard.total / dashboard.pageSize))}</span>
                 <button type="button" disabled={dashboard.page <= 1} onClick={() => changeFilters({ page: dashboard.page - 1 })}>Previous</button>
                 <button type="button" disabled={dashboard.page * dashboard.pageSize >= dashboard.total} onClick={() => changeFilters({ page: dashboard.page + 1 })}>Next</button>
               </div>}
@@ -594,9 +629,8 @@ export default function Admin() {
               {renewals && <button type="button" className="admin-control" onClick={() => showRenewals('unknown')}>Unknown expiry · {renewals.counts.unknown}</button>}
             </div>
             <p className="admin-source admin-filter-source">B2C issued documents · Africa/Lagos{renewals && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(renewals.refreshedAt)) + ' WAT'}</p>
-            {renewalsLoading && <p className="admin-source" role="status">Loading renewal records…</p>}
             {renewalsError && <p className="form-error" role="alert">{renewalsError}</p>}
-            {renewals && <>
+            {renewalsPending ? <AdminSkeleton label="Loading renewal records" /> : renewals && <>
               {renewals.rows.length ? <div className="admin-table" role="region" aria-label="Retail renewal register" tabIndex={0}><table>
                 <thead><tr><th scope="col">Vehicle</th><th scope="col">Document</th><th scope="col">Expiry date</th><th scope="col">Days remaining</th><th scope="col">Status</th><th scope="col">Source</th></tr></thead>
                 <tbody>{renewals.rows.map((row, index) => {
@@ -621,13 +655,13 @@ export default function Admin() {
           </>}
           {tab === 'overview' && !allowed('orders:read') && <EmptyState icon={ShieldCheck} title="Order metrics are restricted" description="Open a section available to your staff role from the workspace menu." />}
           {tab === 'agent' && allowed('agent:sandbox') && <AdminAgent />}
-          {tab === 'staff' && <section className="admin-panel"><h2>Staff accounts</h2>
+          {tab === 'staff' && (activeListPending ? <AdminSkeleton variant="form" label="Loading staff accounts" /> : <section className="admin-panel"><h2>Staff accounts</h2>
             <form className="stacked-form" onSubmit={saveStaff}><label>Full name<input name="name" minLength={2} maxLength={100} required /></label><label>Staff email<input name="email" type="email" required /></label>
               <label>Role<select name="role">{staffRoles.filter(role => role !== 'super-admin').map(role => <option value={role} key={role}>{staffRoleLabels[role]}</option>)}<option value="super-admin">Super admin</option></select></label>
               <PasswordField label="Set an initial password" autoComplete="new-password" />
               <button className="button button-small" disabled={busy}>Create staff account</button>
             </form>
-            {accounts.map(account => <div className="admin-file" key={account._id}><strong>{account.name}</strong><p>{account.email} · {staffRoleLabels[account.role]} · {account.active ? 'Active' : 'Disabled'}</p>
+            {accounts?.map(account => <div className="admin-file" key={account._id}><strong>{account.name}</strong><p>{account.email} · {staffRoleLabels[account.role]} · {account.active ? 'Active' : 'Disabled'}</p>
               {account._id !== session.id && account._id !== 'initial-super-admin' && <button className="text-link" type="button" disabled={busy} onClick={() => {
                 if (window.confirm((account.active ? 'Disable ' : 'Enable ') + account.name + '?')) void perform(async () => {
                   await api('/staff', json('PATCH', { id: account._id, active: !account.active }));
@@ -635,15 +669,15 @@ export default function Admin() {
                 });
               }}>{account.active ? 'Disable access' : 'Enable access'}</button>}
             </div>)}
-          </section>}
-          {tab === 'enquiries' && leads && (leads.length ? <div className="admin-leads">{leads.map(lead => <article key={lead._id}><h3>{lead.company || lead.name}</h3><p>{lead.kind} · {lead.email} · {lead.phone}</p><p>{lead.documents?.join(', ')}</p><p className="lead-message">{lead.message}</p><ArchiveStatus record={lead} />
+          </section>)}
+          {tab === 'enquiries' && (activeListPending ? <AdminSkeleton label="Loading enquiries" /> : leads && (leads.length ? <div className="admin-leads">{leads.map(lead => <article key={lead._id}><h3>{lead.company || lead.name}</h3><p>{lead.kind} · {lead.email} · {lead.phone}</p><p>{lead.documents?.join(', ')}</p><p className="lead-message">{lead.message}</p><ArchiveStatus record={lead} />
             <select aria-label="Enquiry status" value={lead.status} disabled={busy} onChange={event => {
               const status = event.target.value;
               void perform(async () => { await api('/enquiries', json('PATCH', { id: lead._id, status })); setRevision(value => value + 1); });
             }}><option value="new">New</option><option value="contacted">Contacted</option><option value="resolved">Resolved</option></select>
-          </article>)}</div> : !loading && !error && <EmptyState icon={MessageSquareText} title="No enquiries yet" description="Enquiries assigned to your scope will appear here." />)}
-          {tab === 'notifications' && jobs && (jobs.length ? <div className="admin-leads">{jobs.map(job => <article key={job.key}><h3>{job.subject}</h3><p>{job.lastError || 'Queued for delivery'}</p><small>{job.attempts} delivery attempts</small></article>)}</div>
-            : !loading && !error && <EmptyState icon={Bell} title="No pending notifications" />)}
+          </article>)}</div> : !error && <EmptyState icon={MessageSquareText} title="No enquiries yet" description="Enquiries assigned to your scope will appear here." />))}
+          {tab === 'notifications' && (activeListPending ? <AdminSkeleton label="Loading notifications" /> : jobs && (jobs.length ? <div className="admin-leads">{jobs.map(job => <article key={job.key}><h3>{job.subject}</h3><p>{job.lastError || 'Queued for delivery'}</p><small>{job.attempts} delivery attempts</small></article>)}</div>
+            : !error && <EmptyState icon={Bell} title="No pending notifications" />))}
         </main>
       </div>}
     {session && error && <div className="admin-error" role="alert">{error}<button onClick={() => setError('')}>Dismiss</button></div>}

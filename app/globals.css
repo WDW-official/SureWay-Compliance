@@ -3113,6 +3113,69 @@ textarea{
   grid-template-columns:232px minmax(0,1fr);
   min-height:calc(100dvh - var(--admin-header-height))
 }
+.admin-skeleton{
+  margin-block:14px
+}
+.admin-skeleton-sidebar{
+  display:grid;
+  align-content:start;
+  gap:16px
+}
+.admin-skeleton-bar{
+  display:block;
+  height:12px;
+  border-radius:5px;
+  background:var(--surface-warm);
+  animation:admin-skeleton-pulse 1.6s ease-in-out infinite alternate
+}
+.admin-skeleton-sidebar .admin-skeleton-bar{
+  width:72%;
+  height:26px;
+  margin:5px 8px;
+  background:var(--admin-side-border)
+}
+.admin-skeleton-sidebar .admin-skeleton-bar:first-child{
+  width:82%;
+  height:40px;
+  margin-bottom:10px
+}
+.admin-skeleton-heading{
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:12px;
+  margin-bottom:24px
+}
+.admin-skeleton-heading .admin-skeleton-bar{
+  width:min(50%,200px);
+  height:32px
+}
+.admin-skeleton-heading .admin-skeleton-bar:last-child{
+  width:76px
+}
+.admin-skeleton-item{
+  display:grid;
+  align-content:center;
+  gap:11px;
+  padding:16px;
+  background:var(--admin-surface);
+  border:1px solid var(--line);
+  border-radius:12px
+}
+.admin-skeleton-item .admin-skeleton-bar:first-child{width:60%}
+.admin-skeleton-item .admin-skeleton-bar:last-child{width:38%}
+.admin-skeleton-metrics .admin-skeleton-item{min-height:116px}
+.admin-skeleton-metrics .admin-skeleton-bar:first-child{height:24px}
+.admin-skeleton-rows,.admin-skeleton-form{display:grid;gap:8px}
+.admin-skeleton-rows .admin-skeleton-item{min-height:58px}
+.admin-skeleton-form{max-width:700px}
+@keyframes admin-skeleton-pulse{
+  from{opacity:.55}
+  to{opacity:1}
+}
+@media(prefers-reduced-motion:reduce){
+  .admin-skeleton-bar{animation:none}
+}
 .admin-sidebar{
   min-width:0;
   padding:18px 13px;
@@ -3869,6 +3932,8 @@ textarea{
 }
 @media(max-width:760px){
   .admin-shell{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+  .admin-skeleton-sidebar .admin-skeleton-bar:not(:first-child){display:none}
+  .admin-skeleton-sidebar .admin-skeleton-bar:first-child{height:38px;width:min(calc(100% - 16px),220px);margin-bottom:5px}
   .admin-sidebar{position:relative;z-index:5;padding:7px 12px}
   .admin-sidebar nav{
     position:absolute;

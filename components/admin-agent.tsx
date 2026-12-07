@@ -2,6 +2,7 @@
 
 import { Bot, CircleCheck, FileText, FlaskConical, FolderOpen, LoaderCircle, Radio, RefreshCw, SendHorizontal } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
+import AdminSkeleton from './admin-skeleton';
 
 type Result = {
   answer: string;
@@ -132,7 +133,7 @@ export default function AdminAgent() {
       </div>
     </header>
     {configError && <p className="form-error" role="alert">{configError}</p>}
-    {!config && !configError && <p className="agent-card agent-state" role="status"><LoaderCircle size={16} className="spin" aria-hidden="true" />Checking access…</p>}
+    {!config && !configError && <AdminSkeleton variant="form" label="Checking agent access" />}
     {view === 'live' && config && <div className="agent-layout">
       <div className="agent-main">
         <section className="agent-card" aria-labelledby="live-questions-title">
