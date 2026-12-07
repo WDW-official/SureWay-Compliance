@@ -1,7 +1,8 @@
 import 'server-only';
 import { z } from 'zod';
 
-const sessionsUrl = 'https://api.openai.com/v1/agents/sessions';
+export const agentsUrl = 'https://api.openai.com/v1/agents';
+const sessionsUrl = `${agentsUrl}/sessions`;
 const tokenUsage = z.object({ input_tokens: z.number().int().nonnegative(), output_tokens: z.number().int().nonnegative() });
 const providerEvent = z.object({
   type: z.string(),
@@ -18,7 +19,29 @@ const providerEvent = z.object({
   text: z.string().nullish()
 });
 
-export class HostedAgentError extends Error {}
+export class HostedAgentError extends Error {
+  constructor(message: string, readonly status = 502) { super(message); }
+}
+
+export function hostedAgentHeaders(config: { key: string; projectId?: string }) {
+  return {
+    Authorization: 'Bearer ' + config.key, 'OpenAI-Beta': 'agents=v1',
+    ...(config.projectId && { 'OpenAI-Project': config.projectId })
+  };
+}
+
+type DriveTestConnection = { serverUrl: string; credentialId: string; vaultId: string };
+export const driveToolNames = ['get_file_metadata', 'search_files'] as const;
+
+async function sessionItems(sessionId: string, headers: HeadersInit, signal: AbortSignal, request: typeof fetch) {
+  const response = await request(`${sessionsUrl}/${encodeURIComponent(sessionId)}/items?order=asc&limit=100`, {
+    headers, signal, cache: 'no-store', redirect: 'error'
+  });
+  if (!response.ok) throw new HostedAgentError('OpenAI could not return the Google Drive tool results.');
+  const result = z.object({ data: z.array(z.unknown()), has_more: z.boolean().optional() }).parse(await response.json());
+  if (result.has_more) throw new HostedAgentError('OpenAI returned more session activity than this Drive test can verify.');
+  return result.data;
+}
 
 async function* readEvents(body: ReadableStream<Uint8Array>) {
   const reader = body.getReader();
@@ -50,11 +73,10 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
 export async function runHostedAgent(question: string, config: {
   key: string; agentId: string; projectId?: string; outputSchema?: Record<string, unknown>; timeoutMs?: number;
   files?: { file_id: string; path: string; type: 'file_id' }[];
+  driveTest?: DriveTestConnection;
 }, request = fetch) {
-  const headers = {
-    Authorization: 'Bearer ' + config.key, 'OpenAI-Beta': 'agents=v1',
-    ...(config.projectId && { 'OpenAI-Project': config.projectId })
-  };
+  const headers = hostedAgentHeaders(config);
+  const drive = config.driveTest;
   const signal = AbortSignal.timeout(config.timeoutMs ?? 25000);
   let sessionId: string | undefined;
   try {
@@ -64,20 +86,24 @@ export async function runHostedAgent(question: string, config: {
       body: JSON.stringify({
         agent_id: config.agentId,
         agent: {
-          tools: [],
-          ...(config.files && { multi_agent: { enabled: false } }),
+          tools: drive ? [{
+            type: 'mcp', server_label: 'googledrive_v3', transport: { type: 'http', server_url: drive.serverUrl },
+            credential_id: drive.credentialId, connection_origin: 'service', allowed_tools: driveToolNames, required: true
+          }] : [],
+          ...((config.files || drive) && { multi_agent: { enabled: false } }),
           ...(config.outputSchema && { text: { format: { type: 'json_schema', schema: config.outputSchema } } })
         },
         environment: config.files?.length ? {
           type: 'openai_hosted', container_size: 'small', network: { access: 'disabled' }, files: config.files
         } : { type: 'none' },
-        spend_control: { limit: 5 },
+        ...(drive && { vault_ids: [drive.vaultId], review: 'none' }),
+        spend_control: { limit: drive ? 10 : 5 },
         input: question,
         stream: true
       })
     });
     if ([401, 403, 404].includes(response.status)) throw new HostedAgentError('OpenAI could not access the saved agent. Check that the API key has Agents API access to the project that owns OPENAI_AGENT_ID.');
-    if (response.status === 429) throw new HostedAgentError('OpenAI rejected the request because of a rate or usage limit. Check the API project limits.');
+    if (response.status === 429) throw new HostedAgentError('OpenAI rejected the request because of a rate or usage limit. Check the API project limits.', 429);
     if (!response.ok || !response.body || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
       throw new HostedAgentError('OpenAI could not start the hosted agent session.');
     }
@@ -97,21 +123,29 @@ export async function runHostedAgent(question: string, config: {
         const answer = (config.files && finalItem ? messages.filter(part => part.item === finalItem) : messages)
           .sort((a, b) => a.output - b.output || a.content - b.content)
           .map(part => part.text).join('\n').trim();
-        if (!answer) throw new HostedAgentError('The hosted agent completed without a text answer.');
+        if (!answer && !drive) throw new HostedAgentError('The hosted agent completed without a text answer.');
         const usage = event.turn.usage ?? event.usage;
-        return { answer, sources: [], usage: usage ? { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens } : null };
+        if (drive && !sessionId) throw new HostedAgentError('OpenAI returned no session ID for this Drive test.');
+        const driveItems = drive && sessionId ? await sessionItems(sessionId, headers, signal, request) : undefined;
+        return { answer, sources: [], usage: usage ? { inputTokens: usage.input_tokens, outputTokens: usage.output_tokens } : null,
+          ...(driveItems && { driveItems }) };
       }
       if (event.type === 'agent.session.requires_action') {
+        if (drive) throw new HostedAgentError('OpenAI requested approval or additional input. The Drive test was stopped.', 409);
         throw new HostedAgentError('The hosted agent requested an action that is unavailable in the text-only sandbox.');
       }
       if (['error', 'agent.session.failed', 'agent.session.environment.failed'].includes(event.type) ||
           ['agent.session.turn.failed', 'agent.session.turn.cancelled'].includes(event.type) && !event.turn?.subagent_id) {
+        if (drive && sessionId) {
+          const driveItems = await sessionItems(sessionId, headers, signal, request);
+          return { answer: '', sources: [], usage: null, driveItems, driveTurnFailed: true };
+        }
         throw new HostedAgentError('The hosted agent did not complete this run. Check the Agents API session in your OpenAI project.');
       }
     }
     throw new HostedAgentError('The hosted agent disconnected before completing its answer.');
   } catch (error) {
-    if (signal.aborted) throw new HostedAgentError('The hosted agent took too long to respond.');
+    if (signal.aborted) throw new HostedAgentError('The hosted agent took too long to respond.', 504);
     throw error;
   } finally {
     if (sessionId) {

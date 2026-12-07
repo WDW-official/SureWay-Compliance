@@ -7,6 +7,8 @@ type Result = {
   sources: string[];
   usage: { inputTokens: number; outputTokens: number } | null;
 };
+type DriveFile = { id: string; title: string; mimeType: string };
+type DriveResult = { folder: DriveFile; files: DriveFile[] };
 
 const examples = [
   'Summarise the sample retail orders from the last 7 days.',
@@ -14,11 +16,14 @@ const examples = [
 ];
 
 export default function AdminAgent() {
-  const [config, setConfig] = useState<{ enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null }>();
+  const [config, setConfig] = useState<{ enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null; driveTestAvailable: boolean }>();
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveResult, setDriveResult] = useState<DriveResult>();
+  const [driveError, setDriveError] = useState('');
   useEffect(() => {
     const controller = new AbortController();
     fetch('/api/admin/agent', { cache: 'no-store', signal: controller.signal }).then(async response => {
@@ -51,9 +56,42 @@ export default function AdminAgent() {
     }
   }
 
+  async function testDrive() {
+    setDriveBusy(true);
+    setDriveResult(undefined);
+    setDriveError('');
+    try {
+      const response = await fetch('/api/admin/agent/drive-test', { method: 'POST' });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? 'Could not test the Google Drive connection.');
+      setDriveResult(data);
+    } catch (error) {
+      setDriveError(error instanceof Error ? error.message : 'Could not test the Google Drive connection.');
+    } finally {
+      setDriveBusy(false);
+    }
+  }
+
   const hosted = config?.mode === 'hosted';
   return <section className="admin-panel" aria-labelledby="master-agent-title">
     <h2 id="master-agent-title">Master Operations Agent</h2>
+    {config && <section className="admin-file" aria-labelledby="live-drive-title">
+      <h3 id="live-drive-title">Live Google Drive connection</h3>
+      <p role="status">{driveBusy ? 'Checking the saved Drive connection…' : driveResult ? 'Connected' : driveError ? 'Test failed' :
+        config.driveTestAvailable ? 'Ready to test' : 'Unavailable. Check the server’s live agent and vault settings.'}</p>
+      {config.driveTestAvailable && <button type="button" className="button button-small" disabled={driveBusy} onClick={testDrive}>
+        {driveBusy ? 'Testing…' : 'Test live Google Drive connection'}
+      </button>}
+      {driveError && <p className="form-error" role="alert">{driveError}</p>}
+      {driveResult && <div aria-live="polite">
+        <p><strong>{driveResult.folder.title}</strong> · {driveResult.files.length} {driveResult.files.length === 1 ? 'item' : 'items'}</p>
+        <p className="admin-source">Folder ID · {driveResult.folder.id}</p>
+        {!!driveResult.files.length && <ul className="admin-documents">{driveResult.files.map(file =>
+          <li key={file.id}>{file.title} · {file.mimeType}</li>
+        )}</ul>}
+      </div>}
+    </section>}
+    <h3>Sandbox</h3>
     <p className="admin-source">{hosted ? 'Saved OpenAI agent · Text-only' : 'Fictional orders and public SureWay pricing'}</p>
     {config ? <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check the server’s OpenAI settings and APP_URL.'}</p> : !error && <p role="status">Checking access…</p>}
     {config?.enabled && <>

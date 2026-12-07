@@ -3,6 +3,7 @@ import { requireStaff } from '@/lib/staff';
 import { failure, limit, sameOrigin } from '@/lib/server';
 import { answerOperationsQuestion, operationsAgentConfig } from '@/lib/openai-operations';
 import { HostedAgentError, runHostedAgent } from '@/lib/openai-hosted-agent';
+import { driveTestConfig } from '@/lib/openai-drive-test';
 
 const input = z.strictObject({
   question: z.string().trim().min(1).max(500).refine(text =>
@@ -15,7 +16,8 @@ export async function GET() {
   try {
     await requireStaff('agent:sandbox');
     const config = operationsAgentConfig();
-    return Response.json({ enabled: !!config, mode: config?.mode ?? null, model: config?.mode === 'responses' ? config.model : null }, { headers });
+    return Response.json({ enabled: !!config, mode: config?.mode ?? null, model: config?.mode === 'responses' ? config.model : null,
+      driveTestAvailable: !!driveTestConfig() }, { headers });
   } catch (error) {
     return failure(error);
   }
