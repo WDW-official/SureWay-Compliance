@@ -81,6 +81,24 @@ test('refuses an action request and cleans up without sending any tool result', 
   await assert.rejects(runHostedAgent('Synthetic test', config, async () => new Response(null, { status: 403 })), /could not access the saved agent/);
 });
 
+test('a file review returns the final structured message after progress commentary', async () => {
+  const attachment = { type: 'file_id' as const, file_id: 'file-fixture', path: '/workspace/document.pdf' };
+  const stub: typeof fetch = async (_url, options) => {
+    if (options?.method === 'DELETE') return new Response(null, { status: 204 });
+    const body = JSON.parse(String(options?.body));
+    assert.deepEqual(body.environment.files, [attachment]);
+    assert.deepEqual(body.environment.network, { access: 'disabled' });
+    return new Response(
+      event({ type: 'agent.session.turn.output_text.done', item_id: 'progress', text: 'I will read the document.' }) +
+      event({ type: 'agent.session.turn.output_text.done', item_id: 'final', text: '{"summary":"Read the document."}' }) +
+      event({ type: 'agent.session.turn.completed', turn: {} }),
+      { headers: { 'Content-Type': 'text/event-stream' } }
+    );
+  };
+  const result = await runHostedAgent('Synthetic file review', { ...config, files: [attachment] }, stub);
+  assert.deepEqual(JSON.parse(result.answer), { summary: 'Read the document.' });
+});
+
 test('cancels an active test turn when OpenAI refuses to delete its session', async () => {
   const requests: string[] = [];
   const stub: typeof fetch = async (url, options) => {

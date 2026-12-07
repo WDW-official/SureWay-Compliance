@@ -4,7 +4,7 @@ import { requireStaff } from '@/lib/staff';
 import { failure, limit, sameOrigin } from '@/lib/server';
 import { paidReviewConfig, processPaidReview, reviewPilotOrder } from '@/lib/b2c-agent-pilot';
 
-export const maxDuration = 60;
+export const maxDuration = 130;
 const input = z.strictObject({
   reference: z.string().regex(/^SW-[A-F0-9]{16}$/),
   runId: z.string().regex(/^[a-f0-9]{48}$/),

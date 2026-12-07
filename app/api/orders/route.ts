@@ -30,6 +30,7 @@ export async function POST(request: Request) {
     await (await db()).collection('orders').insertOne({
       ...data,
       customerType: 'b2c',
+      aiDocumentReviewConsent: paymentMode === 'live' && data.aiDocumentReviewConsent,
       uploads,
       delivery: data.services.length ? data.delivery : 'collection',
       address: pricing.shipping ? data.address : '',

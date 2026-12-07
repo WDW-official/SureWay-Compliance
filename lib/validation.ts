@@ -28,6 +28,7 @@ export const orderSchema = z.object({
     documentType: z.enum(uploadKinds)
   })).max(10).default([]),
   documentsBelongToVehicle: z.boolean().default(false),
+  aiDocumentReviewConsent: z.boolean().default(false),
   quotedTotalKobo: z.number().int().positive(),
   consent: z.literal(true)
 }).superRefine((order, context) => {

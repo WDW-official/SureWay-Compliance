@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { equal } from '@/lib/server';
 import { settle } from '@/lib/paystack';
 import { paystackKeyMode } from '@/lib/payment-mode';
-export const maxDuration = 60;
+export const maxDuration = 130;
 export async function POST(request: Request) {
   const secret = process.env.PAYSTACK_SECRET_KEY?.trim();
   const mode = paystackKeyMode(secret);

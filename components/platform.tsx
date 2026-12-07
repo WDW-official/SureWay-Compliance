@@ -82,9 +82,11 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const [customer, setCustomer] = useState<Customer>(initialCustomer),
     [files, setFiles] = useState<CheckoutFile[]>([]),
     [consent, setConsent] = useState(false),
+    [aiDocumentReviewConsent, setAiDocumentReviewConsent] = useState(false),
     [query, setQuery] = useState(''),
     [faqOpen, setFaqOpen] = useState<number | null>(null),
     [toast, setToast] = useState('');
+  const [aiDocumentReviewAvailable, setAiDocumentReviewAvailable] = useState(false);
   const [trackResult, setTrackResult] = useState<Record<string, unknown> | null>(null);
   const [trackEmail, setTrackEmail] = useState('');
   const [confirmCancellation, setConfirmCancellation] = useState(false);
@@ -119,6 +121,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
       if (c) {
         setDemo(c.demo);
+        setAiDocumentReviewAvailable(c.aiDocumentReview === true);
       }
     }).catch(() => {});
     try {
@@ -333,6 +336,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
         insurance,
         uploads,
         documentsBelongToVehicle,
+        aiDocumentReviewConsent,
         quotedTotalKobo: Math.round(totals.total * 100),
         consent
       });
@@ -814,6 +818,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
    Soft copies via {customer.channel === 'both' ? 'email & WhatsApp' : customer.channel} · {files.length} file{files.length === 1 ? '' : 's'} attached
   </span></div>
   <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{demo ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
+  {aiDocumentReviewAvailable && <label className="checkbox-label"><input type="checkbox" checked={aiDocumentReviewConsent} onChange={event => setAiDocumentReviewConsent(event.target.checked)} /><span>I agree to SureWay sharing my contact details, verified payment information and uploaded documents with OpenAI for an AI-assisted review after payment. This is optional.</span></label>}
   {demo && <div className="demo-notice">This is a preview. Your details stay in this browser and no payment will be taken. Fees are illustrative until confirmed by SureWay.</div>}
   <div className="modal-actions">
    <button className="back-button" onClick={() => { setError(''); setStep(2); }} disabled={busy}><ChevronLeft size={16} /> Back</button>

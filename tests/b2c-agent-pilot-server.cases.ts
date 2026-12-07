@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recordVerifiedPayment } from '../lib/paystack';
 import { POST } from '../app/api/admin/orders/agent-review/route';
-import { buildPilotInput, executePaidReview, newPaidReview, paidReviewConfig, requestPilotAssessment, reviewPilotOrder } from '../lib/b2c-agent-pilot';
+import { buildOrderReviewDetails, buildPilotInput, executePaidReview, newPaidReview, paidReviewConfig, requestPilotAssessment, reviewPilotOrder } from '../lib/b2c-agent-pilot';
 
 const reference = 'SW-0000000000000001';
 const now = new Date('2026-12-05T11:00:00Z');
@@ -13,6 +13,16 @@ const order = {
   uploads: [{ name: 'private file', url: 'https://example.invalid/private-file', documentType: 'vehicle-licence' }],
   documentsBelongToVehicle: true
 };
+
+test('document review includes only selected contact and verified payment fields', () => {
+  const details = buildOrderReviewDetails({ ...order, paidAt: now, authorization: { card_number: 'private card' }, accessTokenHash: 'private token' });
+  assert.deepEqual(details.customer, { name: order.name, email: order.email, phone: order.phone, address: order.address });
+  assert.deepEqual(details.payment, {
+    provider: 'Paystack', status: 'verified', amountKobo: 722500, currency: 'NGN', verifiedAt: now,
+    transactionId: order.paystackTransactionId, orderReference: reference
+  });
+  assert.doesNotMatch(JSON.stringify(details), /private card|private token/);
+});
 
 test('the agent sees only allowed synthetic order metadata and the staff decision', async () => {
   const input = buildPilotInput({ ...order, testCheckout: true });
@@ -43,8 +53,9 @@ test('the agent sees only allowed synthetic order metadata and the staff decisio
 test('claims a paid live order once, persists the assessment and records the human decision and acknowledgement', async () => {
   type Storage = NonNullable<Parameters<typeof reviewPilotOrder>[5]> & Parameters<typeof executePaidReview>[0];
   let revision = 3;
+  let aiDocumentReviewConsent = false;
   const review: Record<string, unknown> = newPaidReview(now, now);
-  const fixture = () => ({ ...order, _id: 'fixture', paymentMode: 'live', status: 'paid', fulfillmentRevision: revision, aiReview: structuredClone(review) });
+  const fixture = () => ({ ...order, _id: 'fixture', aiDocumentReviewConsent, paymentMode: 'live', status: 'paid', fulfillmentRevision: revision, aiReview: structuredClone(review) });
   const actions: string[] = [...(review.history as { action: string }[]).map(event => event.action)];
   const apply = (update: {
     $set?: Record<string, unknown>; $inc?: Record<string, number>; $unset?: Record<string, unknown>; $push?: Record<string, { action: string }>;
@@ -81,9 +92,10 @@ test('claims a paid live order once, persists the assessment and records the hum
 
   const assessment = { findings: 'needs_staff_check', nextStep: 'check_supporting_documents', summary: 'Check the evidence.' } as const;
   let calls = 0;
-  const assess = async (input: ReturnType<typeof buildPilotInput>) => {
+  const assess: Parameters<typeof executePaidReview>[3] = async (input, _decision, details) => {
     assert.equal(input.testOrder, false);
     assert.doesNotMatch(JSON.stringify(input), /private|SW-0000|example\.invalid/);
+    assert.equal(details, undefined);
     calls++;
     return assessment;
   };
@@ -92,10 +104,12 @@ test('claims a paid live order once, persists the assessment and records the hum
   assert.equal(calls, 1);
   assert.equal(review.state, 'awaiting_review');
   const assessmentRun = String(review.runId);
+  aiDocumentReviewConsent = true;
   assert.equal(await reviewPilotOrder(reference, assessmentRun, 'staff-fixture', 'accept', 'live', storage), true);
   assert.equal(await reviewPilotOrder(reference, assessmentRun, 'staff-fixture', 'accept', 'live', storage), false);
-  await executePaidReview(storage, reference, 'live', async (_input, decision) => {
+  await executePaidReview(storage, reference, 'live', async (_input, decision, details) => {
     assert.equal(decision, 'accept');
+    assert.equal(details, undefined);
     return { summary: 'Acknowledged.' };
   });
   assert.equal(review.state, 'reviewed');
@@ -105,6 +119,14 @@ test('claims a paid live order once, persists the assessment and records the hum
   revision++;
   assert.equal(await reviewPilotOrder(reference, String(review.runId), 'staff-fixture', 'accept', 'live', storage), false);
   assert.equal(review.state, 'stale');
+  review.state = 'queued';
+  delete review.decision;
+  await executePaidReview(storage, reference, 'live', async (_input, _decision, details) => {
+    assert.equal(details?.customer.email, order.email);
+    assert.equal(details?.files.length, 1);
+    return assessment;
+  });
+  assert.equal(review.state, 'awaiting_review');
 });
 
 test('verified payment atomically queues one assessment for eligible test and live orders', async () => {

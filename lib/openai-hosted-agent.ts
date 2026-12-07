@@ -49,6 +49,7 @@ async function* readEvents(body: ReadableStream<Uint8Array>) {
 
 export async function runHostedAgent(question: string, config: {
   key: string; agentId: string; projectId?: string; outputSchema?: Record<string, unknown>; timeoutMs?: number;
+  files?: { file_id: string; path: string; type: 'file_id' }[];
 }, request = fetch) {
   const headers = {
     Authorization: 'Bearer ' + config.key, 'OpenAI-Beta': 'agents=v1',
@@ -64,9 +65,12 @@ export async function runHostedAgent(question: string, config: {
         agent_id: config.agentId,
         agent: {
           tools: [],
+          ...(config.files && { multi_agent: { enabled: false } }),
           ...(config.outputSchema && { text: { format: { type: 'json_schema', schema: config.outputSchema } } })
         },
-        environment: { type: 'none' },
+        environment: config.files?.length ? {
+          type: 'openai_hosted', container_size: 'small', network: { access: 'disabled' }, files: config.files
+        } : { type: 'none' },
         spend_control: { limit: 5 },
         input: question,
         stream: true
@@ -78,16 +82,20 @@ export async function runHostedAgent(question: string, config: {
       throw new HostedAgentError('OpenAI could not start the hosted agent session.');
     }
 
-    const parts = new Map<string, { text: string; output: number; content: number }>();
+    const parts = new Map<string, { item?: string; text: string; output: number; content: number }>();
     for await (const event of readEvents(response.body)) {
       sessionId ??= event.session_id || event.session?.id;
       if (event.type === 'agent.session.turn.output_text.done' && typeof event.text === 'string') {
         const output = event.output_index ?? 0;
         const content = event.content_index ?? 0;
-        parts.set(JSON.stringify([event.item_id, output, content]), { text: event.text, output, content });
+        parts.set(JSON.stringify([event.item_id, output, content]), { item: event.item_id ?? undefined, text: event.text, output, content });
       }
       if (event.type === 'agent.session.turn.completed' && event.turn && !event.turn.subagent_id) {
-        const answer = [...parts.values()].sort((a, b) => a.output - b.output || a.content - b.content)
+        const messages = [...parts.values()];
+        const finalItem = messages.at(-1)?.item;
+        // A hosted file review can stream progress commentary before the final structured message.
+        const answer = (config.files && finalItem ? messages.filter(part => part.item === finalItem) : messages)
+          .sort((a, b) => a.output - b.output || a.content - b.content)
           .map(part => part.text).join('\n').trim();
         if (!answer) throw new HostedAgentError('The hosted agent completed without a text answer.');
         const usage = event.turn.usage ?? event.usage;
