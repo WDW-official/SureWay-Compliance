@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUpRight, Bot, CircleCheck, FileText, FlaskConical, FolderOpen, LoaderCircle, Radio, SendHorizontal } from 'lucide-react';
+import { Bot, CircleCheck, FileText, FlaskConical, FolderOpen, LoaderCircle, Radio, RefreshCw, SendHorizontal } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 type Result = {
@@ -183,7 +183,7 @@ export default function AdminAgent() {
         <p className="agent-status" data-state={driveBusy ? 'pending' : driveError ? 'error' : driveResult ? 'connected' : 'idle'} role="status">{driveStatus}</p>
         {config.driveTestAvailable ? <button type="button" className="admin-control agent-test" disabled={driveBusy} onClick={testDrive}>
           {driveBusy ? 'Testing connection…' : 'Test connection'}
-          {driveBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}
+          {driveBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <RefreshCw size={15} aria-hidden="true" />}
         </button> : <p className="agent-notice">{config.driveTestSetupMessage ?? 'The Drive connection is unavailable.'}</p>}
         {driveError && <p className="form-error" role="alert">{driveError}</p>}
         {driveResult && <div className="agent-drive-result" aria-live="polite">

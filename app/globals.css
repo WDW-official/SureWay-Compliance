@@ -3834,6 +3834,7 @@ textarea{
 @container (max-width:400px){
   .agent-mode-switch{width:100%}
   .agent-mode-switch .admin-control{flex:1;min-width:0}
+  .agent-source-field{width:100%}
   .agent-form-footer .button{width:100%}
 }
 .admin-renewal-details summary{
