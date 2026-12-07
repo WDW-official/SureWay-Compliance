@@ -120,11 +120,13 @@ The collection point, regulatory eligibility, processing timelines and delivery 
 - `lib/notifications.ts`: durable email/WhatsApp delivery queue.
 - `tests/pricing.test.ts`: pricing and validation checks.
 
-### B2C agent pilot
+### B2C AI order review
 
-Enable `OPENAI_B2C_PILOT_ENABLED=true` only with local Paystack test checkout and a saved OpenAI agent. Use synthetic orders and test payment details. The backend queues an assessment in the same MongoDB update that records the first verified payment. A background task sends service categories, vehicle category, declared upload types and the customer confirmation flag to the agent. The assessment has no access to document contents, contact details or transaction identifiers.
+Production reviews are enabled by default when live Paystack checkout and the hosted Master Operations Agent are configured. Set `OPENAI_B2C_LIVE_REVIEW_ENABLED=false` to pause live reviews. For synthetic orders, enable `OPENAI_B2C_PILOT_ENABLED=true` with Paystack test checkout and a saved OpenAI agent.
 
-In **Admin → B2C operations**, open the test order and use **Refresh assessment** to see its progress. A Super Admin can accept or dismiss the recommendation. The decision is recorded before the agent acknowledges it. The timeline includes payment, assessment, review, and failure events. **Run pending assessment** recovers a queued, failed, stale or expired run within the attempt budget. Assessment results and decisions do not alter fulfilment or release documents.
+The backend queues an assessment in the same MongoDB update that records the first verified payment. A background task sends service categories, vehicle category, permit request types, declared upload types and the vehicle confirmation flag to the agent. The OpenAI request excludes document contents, contact details and transaction identifiers.
+
+In **Admin → B2C operations**, open the order and use **Refresh assessment** to see its progress. A Super Admin can accept or dismiss the recommendation. The decision is recorded before the agent acknowledges it. The timeline includes payment, assessment, review, and failure events. **Run pending assessment** recovers a queued, failed, stale or expired run within the attempt budget. Staff retain control of fulfilment and document release.
 
 Set `OPENAI_B2C_PILOT_EMAIL` only for an authorized test recipient. When set, the app queues a generic test email through the existing Resend worker. Verify actual provider delivery in Notifications. Leave this variable blank to run the pilot without sending email.
 

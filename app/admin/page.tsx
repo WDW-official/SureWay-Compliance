@@ -216,7 +216,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
     <ArchiveStatus record={order} />
     {error && <p className="form-error" role="alert">{error}</p>}
     {aiReview && <section className="admin-file">
-      <h3>AI assessment · Paystack test order</h3>
+      <h3>AI assessment</h3>
       <p>{assessmentStatus[aiReview.state]}</p>
       {aiReview.assessment && <>
         <p>{aiReview.assessment.summary}</p>

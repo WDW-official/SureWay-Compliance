@@ -2,7 +2,7 @@ import 'server-only';
 import { db, requireCheckout } from './server';
 import { notifyPaid } from './notifications';
 import { after } from 'next/server';
-import { newPaidReview, pilotConfig, processPaidReview } from './b2c-agent-pilot';
+import { newPaidReview, paidReviewConfig, processPaidReview } from './b2c-agent-pilot';
 import type { Collection, Document } from 'mongodb';
 import { orderPaymentMode, type PaymentMode } from './payment-mode';
 export async function paystack(path: string, body?: unknown) {
@@ -22,23 +22,23 @@ export async function paystack(path: string, body?: unknown) {
 }
 export async function settle(data: Record<string, unknown>, checkout = requireCheckout()) {
   const orders = (await db()).collection('orders');
-  const { order, pilot } = await recordVerifiedPayment(orders, data, checkout, !!pilotConfig());
+  const { order, review } = await recordVerifiedPayment(orders, data, checkout, paidReviewConfig()?.paymentMode === checkout);
   if (order.status !== 'cancelled') {
-    await notifyPaid(order);
-    if (pilot && order.status === 'paid' && order.aiReview?.state === 'queued') {
+    if (review && order.status === 'paid' && order.aiReview?.state === 'queued') {
       const reference = order.reference;
       after(async () => {
         try { await processPaidReview(reference); }
-        catch { console.warn('B2C pilot assessment could not finish'); }
+        catch { console.warn('B2C order assessment could not finish'); }
       });
     }
+    await notifyPaid(order);
   }
   return { reference: order.reference, status: order.status };
 }
 
 export async function recordVerifiedPayment(
   orders: Pick<Collection<Document>, 'findOne' | 'findOneAndUpdate' | 'updateOne'>,
-  data: Record<string, unknown>, checkout: PaymentMode, pilotEnabled: boolean
+  data: Record<string, unknown>, checkout: PaymentMode, reviewEnabled: boolean
 ) {
   if (data.status !== 'success' || data.currency !== 'NGN') throw new Error('Payment has not been completed.');
   if (typeof data.reference !== 'string' || !/^SW-[A-F0-9]{16}$/.test(data.reference) ||
@@ -53,14 +53,14 @@ export async function recordVerifiedPayment(
   if (orderPaymentMode(order) !== checkout) throw new Error('Invalid payment mode for this order.');
   const paidAt = new Date();
   const payment = { paidAt, updatedAt: paidAt, paystackTransactionId: String(data.id) };
-  const pilot = pilotEnabled && checkout === 'test' && order.customerType === 'b2c';
+  const review = reviewEnabled && order.customerType === 'b2c';
   if (order.status === 'payment_pending') {
     order = await orders.findOneAndUpdate(
       { _id: order._id, status: 'payment_pending' },
       { $set: {
         status: 'paid', paymentMode: checkout, ...payment,
         ...(!order.submissionState && !order.driveFolderId && { submissionState: 'pending', submissionAttempts: 0 }),
-        ...(pilot && { aiReview: newPaidReview(order.createdAt, paidAt) })
+        ...(review && { aiReview: newPaidReview(order.createdAt, paidAt) })
       } },
       { returnDocument: 'after' }
     ) ?? await orders.findOne({ _id: order._id });
@@ -72,5 +72,5 @@ export async function recordVerifiedPayment(
       { $set: payment }
     );
   }
-  return { order, pilot };
+  return { order, review };
 }

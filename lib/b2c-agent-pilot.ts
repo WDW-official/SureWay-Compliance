@@ -6,6 +6,7 @@ import { operationsAgentConfig } from './openai-operations';
 import { runHostedAgent } from './openai-hosted-agent';
 import { refundPausesFulfillment } from './refunds';
 import { queue } from './notifications';
+import { orderPaymentMode, type PaymentMode } from './payment-mode';
 import { requestKinds, requiredPermitUploads, services, uploadKinds, vehicleTypes } from './catalog';
 
 const assessmentSchema = z.strictObject({
@@ -15,10 +16,17 @@ const assessmentSchema = z.strictObject({
 });
 const acknowledgementSchema = z.strictObject({ summary: z.string().trim().min(1).max(450) });
 
-export function pilotConfig() {
-  if (process.env.OPENAI_B2C_PILOT_ENABLED !== 'true' || configuredPaymentMode() !== 'test') return null;
+export function paidReviewConfig() {
+  const mode = configuredPaymentMode();
+  if (mode === 'test') {
+    if (process.env.OPENAI_B2C_PILOT_ENABLED !== 'true') return null;
+  } else if (mode === 'live') {
+    if (process.env.NODE_ENV !== 'production' || (process.env.OPENAI_B2C_LIVE_REVIEW_ENABLED ?? 'true') !== 'true') return null;
+  } else {
+    return null;
+  }
   const agent = operationsAgentConfig();
-  return agent?.mode === 'hosted' ? agent : null;
+  return agent?.mode === 'hosted' ? { paymentMode: mode, agent } : null;
 }
 
 export function newPaidReview(createdAt: Date | undefined, paidAt: Date) {
@@ -40,7 +48,7 @@ export function buildPilotInput(order: Document) {
   const evidence = requiredPermitUploads(serviceIds, requests);
   const supportingDocumentTypes = uploadKinds.filter(kind => uploads.some(file => file?.documentType === kind));
   return {
-    testOrder: true,
+    testOrder: orderPaymentMode(order) === 'test',
     paymentVerified: true,
     vehicleType: vehicleTypes.find(type => type === order.vehicleType) ?? null,
     services: services.filter(service => serviceIds.includes(service.id)).map(service => service.name),
@@ -54,10 +62,17 @@ export function buildPilotInput(order: Document) {
   };
 }
 
-const eligible = { customerType: 'b2c',
-  $and: [{ $or: [{ paymentMode: 'test' }, { paymentMode: { $exists: false }, testCheckout: true }] }],
-  paidAt: { $type: 'date' as const },
-  paystackTransactionId: { $type: 'string' as const, $ne: '' }, status: { $in: ['paid', 'processing'] } };
+function eligibleReview(mode: PaymentMode) {
+  return {
+    customerType: 'b2c',
+    ...(mode === 'live' ? { paymentMode: 'live' } : {
+      $and: [{ $or: [{ paymentMode: 'test' }, { paymentMode: { $exists: false }, testCheckout: true }] }]
+    }),
+    paidAt: { $type: 'date' as const },
+    paystackTransactionId: { $type: 'string' as const, $ne: '' },
+    status: { $in: ['paid', 'processing'] }
+  };
+}
 
 export async function requestPilotAssessment(
   config: { key: string; agentId: string; projectId?: string },
@@ -65,16 +80,17 @@ export async function requestPilotAssessment(
   decision?: 'accept' | 'dismiss',
   request = fetch
 ) {
+  const orderDescription = input.testOrder ? 'synthetic SureWay test order' : 'SureWay retail order';
   if (decision) {
     const result = await runHostedAgent(
-      'A SureWay administrator reviewed a synthetic order assessment. Acknowledge this decision briefly. Do not perform actions. ' +
+      `A SureWay administrator reviewed the assessment for a ${orderDescription}. Acknowledge this decision briefly. Do not perform actions. ` +
       JSON.stringify({ input, decision }),
       { ...config, timeoutMs: 45000, outputSchema: z.toJSONSchema(acknowledgementSchema) }, request
     );
     return acknowledgementSchema.parse(JSON.parse(result.answer));
   }
   const result = await runHostedAgent(
-    'Assess the following synthetic SureWay test order using only the supplied metadata. No document contents are available. ' +
+    `Assess the following ${orderDescription} using only the supplied metadata. No document contents are available. ` +
     'Recommend a next step for staff. Do not approve, assign, send, or mark any order complete. ' + JSON.stringify(input),
     { ...config, timeoutMs: 45000, outputSchema: z.toJSONSchema(assessmentSchema) }, request
   );
@@ -82,13 +98,14 @@ export async function requestPilotAssessment(
 }
 
 export async function processPaidReview(reference: string) {
-  const config = pilotConfig();
+  const config = paidReviewConfig();
   if (!config) return;
   const orders = (await db()).collection('orders');
-  const processed = await executePaidReview(orders, reference, (input, decision) => requestPilotAssessment(config, input, decision));
+  const processed = await executePaidReview(orders, reference, config.paymentMode, (input, decision) => requestPilotAssessment(config.agent, input, decision));
+  if (!processed || config.paymentMode !== 'test') return;
   const email = z.email().safeParse(process.env.OPENAI_B2C_PILOT_EMAIL?.trim());
-  if (!processed || !email.success) return;
-  const awaiting = await orders.findOne({ reference, ...eligible, 'aiReview.state': 'awaiting_review' }, { projection: { _id: 1 } });
+  if (!email.success) return;
+  const awaiting = await orders.findOne({ reference, ...eligibleReview('test'), 'aiReview.state': 'awaiting_review' }, { projection: { _id: 1 } });
   if (!awaiting) return;
   await queue('pilot-review-' + reference, email.data, 'SureWay test assessment is ready',
     'A synthetic B2C assessment is ready to review in the local SureWay admin workspace. Test notification only.');
@@ -99,13 +116,13 @@ export async function processPaidReview(reference: string) {
 }
 
 export async function executePaidReview(
-  orders: Pick<Collection<Document>, 'findOneAndUpdate' | 'updateOne'>, reference: string,
+  orders: Pick<Collection<Document>, 'findOneAndUpdate' | 'updateOne'>, reference: string, mode: PaymentMode,
   assess: (input: ReturnType<typeof buildPilotInput>, decision?: 'accept' | 'dismiss') => Promise<z.infer<typeof assessmentSchema> | z.infer<typeof acknowledgementSchema>>
 ) {
   const now = new Date();
   const runId = randomToken();
   const order = await orders.findOneAndUpdate({
-    reference, ...eligible, 'aiReview.attempts': { $lt: 4 },
+    reference, ...eligibleReview(mode), 'aiReview.attempts': { $lt: 4 },
     $or: [
       { 'aiReview.state': { $in: ['queued', 'followup_queued'] } },
       { 'aiReview.state': 'running', 'aiReview.lockUntil': { $lte: now } }
@@ -150,11 +167,11 @@ export async function executePaidReview(
 }
 
 export async function reviewPilotOrder(
-  reference: string, runId: string, staffId: string, decision: 'accept' | 'dismiss' | 'retry',
+  reference: string, runId: string, staffId: string, decision: 'accept' | 'dismiss' | 'retry', mode: PaymentMode,
   storage?: Pick<Collection<Document>, 'findOne' | 'updateOne'>
 ) {
   const orders = storage ?? (await db()).collection('orders');
-  const key = { reference, ...eligible, 'aiReview.runId': runId };
+  const key = { reference, ...eligibleReview(mode), 'aiReview.runId': runId };
   const now = new Date();
   if (decision === 'retry') {
     const result = await orders.updateOne({

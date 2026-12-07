@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { recordVerifiedPayment } from '../lib/paystack';
 import { POST } from '../app/api/admin/orders/agent-review/route';
-import { buildPilotInput, executePaidReview, newPaidReview, requestPilotAssessment, reviewPilotOrder } from '../lib/b2c-agent-pilot';
+import { buildPilotInput, executePaidReview, newPaidReview, paidReviewConfig, requestPilotAssessment, reviewPilotOrder } from '../lib/b2c-agent-pilot';
 
 const reference = 'SW-0000000000000001';
 const now = new Date('2026-12-05T11:00:00Z');
@@ -15,7 +15,8 @@ const order = {
 };
 
 test('the agent sees only allowed synthetic order metadata and the staff decision', async () => {
-  const input = buildPilotInput(order);
+  const input = buildPilotInput({ ...order, testCheckout: true });
+  assert.equal(input.testOrder, true);
   const serialized = JSON.stringify(input);
   assert.doesNotMatch(serialized, /private|SW-0000|example\.invalid/);
   assert.deepEqual(input.services, ['Vehicle licence']);
@@ -39,11 +40,11 @@ test('the agent sees only allowed synthetic order metadata and the staff decisio
   assert.equal(result.summary, 'Staff decision acknowledged.');
 });
 
-test('claims a paid test order once, persists the assessment and records the human decision and acknowledgement', async () => {
-  type Storage = NonNullable<Parameters<typeof reviewPilotOrder>[4]> & Parameters<typeof executePaidReview>[0];
+test('claims a paid live order once, persists the assessment and records the human decision and acknowledgement', async () => {
+  type Storage = NonNullable<Parameters<typeof reviewPilotOrder>[5]> & Parameters<typeof executePaidReview>[0];
   let revision = 3;
   const review: Record<string, unknown> = newPaidReview(now, now);
-  const fixture = () => ({ ...order, _id: 'fixture', status: 'paid', fulfillmentRevision: revision, aiReview: structuredClone(review) });
+  const fixture = () => ({ ...order, _id: 'fixture', paymentMode: 'live', status: 'paid', fulfillmentRevision: revision, aiReview: structuredClone(review) });
   const actions: string[] = [...(review.history as { action: string }[]).map(event => event.action)];
   const apply = (update: {
     $set?: Record<string, unknown>; $inc?: Record<string, number>; $unset?: Record<string, unknown>; $push?: Record<string, { action: string }>;
@@ -59,7 +60,7 @@ test('claims a paid test order once, persists the assessment and records the hum
   };
   const storage = {
     async findOneAndUpdate(query: Record<string, unknown>, update: Parameters<typeof apply>[0]) {
-      assert.deepEqual(query.$and, [{ $or: [{ paymentMode: 'test' }, { paymentMode: { $exists: false }, testCheckout: true }] }]);
+      assert.equal(query.paymentMode, 'live');
       assert.equal(query.customerType, 'b2c');
       assert.deepEqual(query.paidAt, { $type: 'date' });
       if (!['queued', 'followup_queued'].includes(String(review.state))) return null;
@@ -67,6 +68,7 @@ test('claims a paid test order once, persists the assessment and records the hum
       return fixture();
     },
     async findOne(query: Record<string, unknown>) {
+      assert.equal(query.paymentMode, 'live');
       return query['aiReview.runId'] === review.runId && query['aiReview.state'] === review.state ? fixture() : null;
     },
     async updateOne(query: Record<string, unknown>, update: Parameters<typeof apply>[0]) {
@@ -79,15 +81,20 @@ test('claims a paid test order once, persists the assessment and records the hum
 
   const assessment = { findings: 'needs_staff_check', nextStep: 'check_supporting_documents', summary: 'Check the evidence.' } as const;
   let calls = 0;
-  const assess = async () => { calls++; return assessment; };
-  const [first, replay] = await Promise.all([executePaidReview(storage, reference, assess), executePaidReview(storage, reference, assess)]);
+  const assess = async (input: ReturnType<typeof buildPilotInput>) => {
+    assert.equal(input.testOrder, false);
+    assert.doesNotMatch(JSON.stringify(input), /private|SW-0000|example\.invalid/);
+    calls++;
+    return assessment;
+  };
+  const [first, replay] = await Promise.all([executePaidReview(storage, reference, 'live', assess), executePaidReview(storage, reference, 'live', assess)]);
   assert.deepEqual([first, replay], [true, false]);
   assert.equal(calls, 1);
   assert.equal(review.state, 'awaiting_review');
   const assessmentRun = String(review.runId);
-  assert.equal(await reviewPilotOrder(reference, assessmentRun, 'staff-fixture', 'accept', storage), true);
-  assert.equal(await reviewPilotOrder(reference, assessmentRun, 'staff-fixture', 'accept', storage), false);
-  await executePaidReview(storage, reference, async (_input, decision) => {
+  assert.equal(await reviewPilotOrder(reference, assessmentRun, 'staff-fixture', 'accept', 'live', storage), true);
+  assert.equal(await reviewPilotOrder(reference, assessmentRun, 'staff-fixture', 'accept', 'live', storage), false);
+  await executePaidReview(storage, reference, 'live', async (_input, decision) => {
     assert.equal(decision, 'accept');
     return { summary: 'Acknowledged.' };
   });
@@ -96,11 +103,11 @@ test('claims a paid test order once, persists the assessment and records the hum
   assert.deepEqual(actions, ['order_received', 'payment_verified', 'assessment_queued', 'agent_started', 'assessment_ready', 'staff_accept', 'agent_started', 'agent_acknowledged_decision']);
   review.state = 'awaiting_review';
   revision++;
-  assert.equal(await reviewPilotOrder(reference, String(review.runId), 'staff-fixture', 'accept', storage), false);
+  assert.equal(await reviewPilotOrder(reference, String(review.runId), 'staff-fixture', 'accept', 'live', storage), false);
   assert.equal(review.state, 'stale');
 });
 
-test('verified payment atomically queues one assessment for an eligible test order', async () => {
+test('verified payment atomically queues one assessment for eligible test and live orders', async () => {
   let stored: Record<string, unknown> = { ...order, _id: 'test-order', paymentMode: 'test', customerType: 'b2c', status: 'payment_pending', createdAt: now };
   let claims = 0;
   const adapter = {
@@ -125,9 +132,51 @@ test('verified payment atomically queues one assessment for an eligible test ord
   assert.equal(claims, 1);
   assert.equal(stored.aiReview, queued);
   stored = { ...order, _id: 'live-order', paymentMode: 'live', customerType: 'b2c', status: 'payment_pending' };
-  await recordVerifiedPayment(adapter, { ...payment, domain: 'live' }, 'live', true);
+  const livePayment = { ...payment, domain: 'live' };
+  await recordVerifiedPayment(adapter, livePayment, 'live', true);
+  const liveReview = stored.aiReview;
+  assert.equal((liveReview as { state: string }).state, 'queued');
+  await recordVerifiedPayment(adapter, livePayment, 'live', true);
+  assert.equal(claims, 2);
+  assert.equal(stored.aiReview, liveReview);
+  assert.equal(stored.submissionState, 'pending');
+  stored = { ...order, _id: 'disabled-order', paymentMode: 'live', customerType: 'b2c', status: 'payment_pending' };
+  await recordVerifiedPayment(adapter, livePayment, 'live', false);
   assert.equal(stored.aiReview, undefined);
   assert.equal(stored.submissionState, 'pending');
+});
+
+test('live review requires production and a hosted agent, and respects the live opt-out', () => {
+  const settings = {
+    NODE_ENV: 'production', APP_URL: 'https://app.example.invalid', OPENAI_AGENT_ENABLED: 'true',
+    OPENAI_API_KEY: 'fixture', OPENAI_MASTER_AGENT_ID: 'agent_fixture', OPENAI_AGENT_ID: undefined,
+    OPENAI_B2C_LIVE_REVIEW_ENABLED: undefined, OPENAI_B2C_PILOT_ENABLED: undefined, PAYSTACK_SECRET_KEY: 'sk_live_fixture'
+  };
+  const previous = Object.keys(settings).map(name => [name, process.env[name]] as const);
+  try {
+    for (const [name, value] of Object.entries(settings)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+    assert.equal(paidReviewConfig()?.paymentMode, 'live');
+    process.env.OPENAI_B2C_LIVE_REVIEW_ENABLED = 'false';
+    assert.equal(paidReviewConfig(), null);
+    delete process.env.OPENAI_B2C_LIVE_REVIEW_ENABLED;
+    delete process.env.OPENAI_MASTER_AGENT_ID;
+    assert.equal(paidReviewConfig(), null);
+    process.env.OPENAI_MASTER_AGENT_ID = 'agent_fixture';
+    Object.assign(process.env, { NODE_ENV: 'development', APP_URL: 'http://localhost:3001' });
+    assert.equal(paidReviewConfig(), null);
+    process.env.PAYSTACK_SECRET_KEY = 'sk_test_fixture';
+    assert.equal(paidReviewConfig(), null);
+    process.env.OPENAI_B2C_PILOT_ENABLED = 'true';
+    assert.equal(paidReviewConfig()?.paymentMode, 'test');
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 test('the staff action requires authentication before reading or processing orders', async () => {
