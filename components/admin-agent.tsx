@@ -54,8 +54,8 @@ export default function AdminAgent() {
   const hosted = config?.mode === 'hosted';
   return <section className="admin-panel" aria-labelledby="master-agent-title">
     <h2 id="master-agent-title">Master Operations Agent</h2>
-    <p className="admin-source">{hosted ? 'Local sandbox · Saved OpenAI agent · Text-only' : 'Local sandbox · Fictional orders and public SureWay pricing'}</p>
-    {config ? <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check your localhost development configuration.'}</p> : !error && <p role="status">Checking access…</p>}
+    <p className="admin-source">{hosted ? 'Saved OpenAI agent · Text-only' : 'Fictional orders and public SureWay pricing'}</p>
+    {config ? <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check the server’s OpenAI settings and APP_URL.'}</p> : !error && <p role="status">Checking access…</p>}
     {config?.enabled && <>
       {!hosted && <div className="admin-filters">
         {examples.map(example => <button key={example} className="text-link" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}

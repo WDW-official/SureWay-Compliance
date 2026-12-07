@@ -8,16 +8,27 @@ const event = (value: Record<string, unknown>) => 'data: ' + JSON.stringify({ se
 
 test('saved agent mode takes precedence, with the existing sandbox as a fallback', () => {
   const settings = { NODE_ENV: 'development', OPENAI_AGENT_ENABLED: 'true', APP_URL: 'http://localhost:3001', OPENAI_API_KEY: 'test-key', OPENAI_MODEL: 'fixture-model' };
-  const names = [...Object.keys(settings), 'OPENAI_AGENT_ID'];
+  const names = [...Object.keys(settings), 'OPENAI_AGENT_ID', 'OPENAI_MASTER_AGENT_ID', 'OPENAI_PROJECT_ID'];
   const previous = new Map(names.map(name => [name, process.env[name]]));
   try {
     Object.assign(process.env, settings, { OPENAI_AGENT_ID: config.agentId });
+    delete process.env.OPENAI_MASTER_AGENT_ID;
+    delete process.env.OPENAI_PROJECT_ID;
     assert.deepEqual(operationsAgentConfig(), { mode: 'hosted', ...config });
     process.env.OPENAI_AGENT_ID = 'g-custom';
     assert.equal(operationsAgentConfig(), null);
     delete process.env.OPENAI_AGENT_ID;
     assert.deepEqual(operationsAgentConfig(), { mode: 'responses', key: config.key, model: 'fixture-model' });
     process.env.APP_URL = 'https://app.example.invalid';
+    assert.equal(operationsAgentConfig(), null);
+    Object.assign(process.env, { NODE_ENV: 'production', OPENAI_AGENT_ID: config.agentId });
+    assert.deepEqual(operationsAgentConfig(), { mode: 'hosted', ...config });
+    delete process.env.OPENAI_AGENT_ID;
+    assert.deepEqual(operationsAgentConfig(), { mode: 'responses', key: config.key, model: 'fixture-model' });
+    process.env.APP_URL = 'http://app.example.invalid';
+    assert.equal(operationsAgentConfig(), null);
+    process.env.APP_URL = 'https://app.example.invalid';
+    process.env.OPENAI_AGENT_ENABLED = 'false';
     assert.equal(operationsAgentConfig(), null);
   } finally {
     for (const [name, value] of previous) {

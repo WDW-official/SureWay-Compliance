@@ -14,6 +14,8 @@ npm run dev
 
 Open http://localhost:3000. `/admin` is the protected staff workspace.
 
+If `APP_URL` uses a different local port, start Next.js on that port with `npm run dev -- --port 3001` (using the port from `APP_URL`). Open the exact origin in `APP_URL`. Admin form submissions require the hostname and port to match, so `localhost` and `127.0.0.1` are different origins.
+
 Without the required configuration, the customer website runs in **clearly labelled preview mode**. Cart selections, preview orders and preview enquiries are kept in that browser's localStorage. Preview submissions are not sent to the team and cannot charge a card. A preview order can be tracked using its reference and the same email in the same browser.
 
 ## Customer experience
@@ -33,9 +35,9 @@ Staff sign in at `/admin` on any device with the email and password for their ex
 
 The retail overview and B2C register use MongoDB and support Lagos date filters, order search, status drill-down, and pagination. Staff roles control server access to orders, enquiries, notifications, refunds and staff management.
 
-The super-admin **AI Operations Centre** includes a localhost development sandbox for the Master Operations Agent. Set `OPENAI_AGENT_ENABLED=true` and `OPENAI_API_KEY` from a development project, then restart the dev server. A saved OpenAI Agents API ID in `OPENAI_AGENT_ID` selects the hosted agent and its saved model. The key needs session creation and deletion access in the same OpenAI project. Hosted runs are text-only, override the saved tool list with an empty list, and use a fresh session with a 5-cent USD session limit. The app requests session deletion after each run. Use synthetic questions only.
+The super-admin **AI Operations Centre** includes a sandbox for the Master Operations Agent. Set `OPENAI_AGENT_ENABLED=true` and `OPENAI_API_KEY` in the server environment. Use an HTTP loopback `APP_URL` for local development and the canonical HTTPS `APP_URL` in production. Restart the dev server or redeploy the live app after changing the settings. A saved OpenAI Agents API ID in `OPENAI_AGENT_ID` selects the hosted agent and its saved model. The key needs session creation and deletion access in the same OpenAI project. Hosted runs are text-only, override the saved tool list with an empty list, and use a fresh session with a 5-cent USD session limit. The app requests session deletion after each run. Use synthetic questions only.
 
-With `OPENAI_AGENT_ID` blank, `OPENAI_MODEL` selects the existing Responses API sandbox. That sandbox uses synthetic order counts and the public catalogue with response storage disabled. Both modes consume API usage and log actor, mode, outcome and available token counts.
+`OPENAI_MASTER_AGENT_ID` takes precedence when set. When both agent IDs are blank, `OPENAI_MODEL` selects the Responses API sandbox. That sandbox uses synthetic order counts and the public catalogue with response storage disabled. Both modes consume API usage and log actor, mode, outcome and available token counts.
 
 Operations staff attach output files for QA while an order is in processing. QA records a decision on each version. Management can then release an approved version after checking the recipient email. Release makes the file visible in customer tracking and queues an email for a live order. Unreviewed legacy attachments require review before they reappear in tracking. Previously sent signed links expire independently. Paystack verification controls payment confirmation.
 
