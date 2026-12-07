@@ -22,7 +22,7 @@ const searchPage = z.object({ files: z.array(childFile).max(100), nextPageToken:
 const providerError = z.object({ status: z.number().int().min(400).max(599) });
 
 export function driveTestSetup() {
-  if (process.env.OPENAI_DRIVE_TEST_ENABLED !== 'true') {
+  if ((process.env.OPENAI_DRIVE_TEST_ENABLED ?? 'true') !== 'true') {
     return { config: null, message: 'Set OPENAI_DRIVE_TEST_ENABLED=true on the server to enable this test.' };
   }
   const config = operationsAgentConfig();
