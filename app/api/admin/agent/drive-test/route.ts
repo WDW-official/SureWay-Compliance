@@ -1,6 +1,6 @@
 import { failure, limit, sameOrigin } from '@/lib/server';
 import { requireStaff } from '@/lib/staff';
-import { driveTestConfig, testDriveConnection } from '@/lib/openai-drive-test';
+import { driveTestSetup, testDriveConnection } from '@/lib/openai-drive-test';
 import { HostedAgentError } from '@/lib/openai-hosted-agent';
 
 export const maxDuration = 90;
@@ -10,8 +10,8 @@ export async function POST(request: Request) {
   try {
     sameOrigin(request);
     const staff = await requireStaff('agent:sandbox');
-    const config = driveTestConfig();
-    if (!config) return Response.json({ error: 'The live Google Drive test is disabled or missing its server settings.' }, { status: 503, headers });
+    const { config, message } = driveTestSetup();
+    if (!config) return Response.json({ error: message }, { status: 503, headers });
     await limit(request, 'agent-drive-test-' + staff.id, 3, 5000);
     try {
       const result = await testDriveConnection(config);

@@ -16,7 +16,10 @@ const examples = [
 ];
 
 export default function AdminAgent() {
-  const [config, setConfig] = useState<{ enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null; driveTestAvailable: boolean }>();
+  const [config, setConfig] = useState<{
+    enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null;
+    driveTestAvailable: boolean; driveTestSetupMessage: string | null;
+  }>();
   const [question, setQuestion] = useState('');
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
@@ -78,7 +81,7 @@ export default function AdminAgent() {
     {config && <section className="admin-file" aria-labelledby="live-drive-title">
       <h3 id="live-drive-title">Live Google Drive connection</h3>
       <p role="status">{driveBusy ? 'Checking the saved Drive connection…' : driveResult ? 'Connected' : driveError ? 'Test failed' :
-        config.driveTestAvailable ? 'Ready to test' : 'Unavailable. Check the server’s live agent and vault settings.'}</p>
+        config.driveTestAvailable ? 'Ready to test' : config.driveTestSetupMessage ?? 'Unavailable'}</p>
       {config.driveTestAvailable && <button type="button" className="button button-small" disabled={driveBusy} onClick={testDrive}>
         {driveBusy ? 'Testing…' : 'Test live Google Drive connection'}
       </button>}
@@ -91,15 +94,15 @@ export default function AdminAgent() {
         )}</ul>}
       </div>}
     </section>}
-    <h3>Sandbox</h3>
-    <p className="admin-source">{hosted ? 'Saved OpenAI agent · Text-only' : 'Fictional orders and public SureWay pricing'}</p>
+    <h3>Text-only sandbox</h3>
+    <p className="admin-source">The sandbox accepts text questions. Use Live Google Drive connection above to check Drive access.</p>
     {config ? <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check the server’s OpenAI settings and APP_URL.'}</p> : !error && <p role="status">Checking access…</p>}
     {config?.enabled && <>
       {!hosted && <div className="admin-filters">
         {examples.map(example => <button key={example} className="text-link" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
       </div>}
       <form className="stacked-form" onSubmit={ask}>
-        <label>Question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
+        <label>Sandbox question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
         <p className="admin-source">Questions go to OpenAI. Use fictional details and keep credentials out.</p>
         <button className="button button-small" disabled={busy || !question.trim()}>{busy ? 'Running…' : 'Run sandbox'}</button>
       </form>

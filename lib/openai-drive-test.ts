@@ -21,12 +21,19 @@ const childFile = driveFile.extend({ parentId: z.literal(folderId) });
 const searchPage = z.object({ files: z.array(childFile).max(100), nextPageToken: z.string().nullish() });
 const providerError = z.object({ status: z.number().int().min(400).max(599) });
 
-export function driveTestConfig() {
-  if (process.env.OPENAI_DRIVE_TEST_ENABLED !== 'true') return null;
+export function driveTestSetup() {
+  if (process.env.OPENAI_DRIVE_TEST_ENABLED !== 'true') {
+    return { config: null, message: 'Set OPENAI_DRIVE_TEST_ENABLED=true on the server to enable this test.' };
+  }
   const config = operationsAgentConfig();
+  if (config?.mode !== 'hosted') {
+    return { config: null, message: 'Configure the hosted Master Operations Agent on the server before running this test.' };
+  }
   const vaultId = process.env.OPENAI_AGENT_VAULT_ID?.trim();
-  if (config?.mode !== 'hosted' || !vaultId || !/^vault_[A-Za-z0-9_-]+$/.test(vaultId)) return null;
-  return { ...config, vaultId };
+  if (!vaultId || !/^vault_[A-Za-z0-9_-]+$/.test(vaultId)) {
+    return { config: null, message: 'Set OPENAI_AGENT_VAULT_ID to the existing OpenAI Google Drive vault ID.' };
+  }
+  return { config: { ...config, vaultId }, message: null };
 }
 
 function decodeJson(value: unknown): unknown {
@@ -47,7 +54,7 @@ function driveOutput(item: z.infer<typeof toolCall>) {
   return envelope.data.structuredContent ?? decodeJson(envelope.data.content?.find(part => part.type === 'text')?.text);
 }
 
-export async function testDriveConnection(config: NonNullable<ReturnType<typeof driveTestConfig>>, request = fetch) {
+export async function testDriveConnection(config: NonNullable<ReturnType<typeof driveTestSetup>['config']>, request = fetch) {
   const response = await request(`${agentsUrl}/${encodeURIComponent(config.agentId)}`, {
     headers: hostedAgentHeaders(config), signal: AbortSignal.timeout(12000), cache: 'no-store', redirect: 'error'
   });
