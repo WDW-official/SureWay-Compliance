@@ -1,5 +1,6 @@
 'use client';
 
+import { ArrowUpRight, Bot, CircleCheck, FileText, FlaskConical, FolderOpen, LoaderCircle, Radio, SendHorizontal } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 
 type Result = {
@@ -16,6 +17,14 @@ const examples = [
   'Summarise the sample retail orders from the last 7 days.',
   'Compare the document fees and service charges for an SUV.'
 ];
+
+const driveFileKinds: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'application/vnd.google-apps.folder': 'Folder',
+  'application/vnd.google-apps.document': 'Google Docs',
+  'application/vnd.google-apps.spreadsheet': 'Google Sheets',
+  'application/vnd.google-apps.presentation': 'Google Slides'
+};
 
 export default function AdminAgent() {
   const [view, setView] = useState<'live' | 'sandbox'>('live');
@@ -109,82 +118,109 @@ export default function AdminAgent() {
   }
 
   const hosted = config?.mode === 'hosted';
-  return <section className="admin-panel" aria-labelledby="master-agent-title">
-    <h2 id="master-agent-title">Master Operations Agent</h2>
-    <div className="agent-mode-switch" role="group" aria-label="Agent mode">
-      <button type="button" className="admin-control" aria-pressed={view === 'live'} onClick={() => setView('live')}>Live</button>
-      <button type="button" className="admin-control" aria-pressed={view === 'sandbox'} onClick={() => setView('sandbox')}>Sandbox</button>
-    </div>
+  const driveStatus = driveBusy ? 'Checking' : driveError ? 'Test failed' : driveResult ? 'Connected' :
+    config?.driveTestAvailable ? 'Ready to test' : 'Needs setup';
+  return <section className="agent-workspace" aria-labelledby="master-agent-title">
+    <header className="agent-header">
+      <div className="agent-heading">
+        <span className="agent-mark"><Bot size={24} aria-hidden="true" /></span>
+        <h2 id="master-agent-title">Master Operations Agent</h2>
+      </div>
+      <div className="agent-mode-switch" role="group" aria-label="Agent mode">
+        <button type="button" className="admin-control" aria-pressed={view === 'live'} onClick={() => setView('live')}><Radio size={15} aria-hidden="true" />Live</button>
+        <button type="button" className="admin-control" aria-pressed={view === 'sandbox'} onClick={() => setView('sandbox')}><FlaskConical size={15} aria-hidden="true" />Sandbox</button>
+      </div>
+    </header>
     {configError && <p className="form-error" role="alert">{configError}</p>}
-    {!config && !configError && <p role="status">Checking access…</p>}
-    {view === 'live' && config && <section className="admin-file" aria-labelledby="live-questions-title">
-      <h3 id="live-questions-title">Ask the live agent</h3>
-      {config.liveQuestionAvailable ? <form className="stacked-form" onSubmit={event => {
-        event.preventDefault();
-        void runLiveAction({ action: 'ask', source: liveSource, question: liveQuestion });
-      }}>
-        <label>Data source<select value={liveSource} disabled={liveBusy} onChange={event => setLiveSource(event.target.value as LiveSource)}>
-          <option value="retail">Retail orders</option>
-          <option value="drive" disabled={!config.driveTestAvailable}>Google Drive folder</option>
-          <option value="both" disabled={!config.driveTestAvailable}>Retail orders and Google Drive</option>
-        </select></label>
-        <label>Question or request<textarea value={liveQuestion} onChange={event => setLiveQuestion(event.target.value)}
-          maxLength={800} required disabled={liveBusy} placeholder="How many retail orders were placed in the last 7 days?" /></label>
-        <p className="admin-source">Ask for a summary or draft, or use an order reference to look up an order or request an AI review. Keep contact details and credentials out of the question.</p>
-        <button className="button button-small" disabled={liveBusy || !liveQuestion.trim()}>{liveBusy ? 'Working…' : 'Ask live agent'}</button>
-      </form> : <p role="status">Configure the hosted Master Operations Agent on the server to ask live questions.</p>}
-      {liveError && <p className="form-error" role="alert">{liveError}</p>}
-      {queueNotice && <p role="status">{queueNotice}</p>}
-      {liveResult && <div className="admin-file" aria-live="polite">
-        <p style={{ whiteSpace: 'pre-wrap' }}>{liveResult.answer}</p>
-        <p className="admin-source">Sources · {liveResult.sources.join(' · ')}</p>
-        {liveResult.proposal && <div className="admin-file">
-          <p>Queue AI review for <strong>{liveResult.proposal.reference}</strong>?</p>
-          <div className="admin-filters">
-            <button type="button" className="button button-small" disabled={liveBusy} onClick={() => {
-              if (liveResult.proposal) void runLiveAction({ action: 'confirm-review', token: liveResult.proposal.token });
-            }}>Confirm and queue review</button>
-            <button type="button" className="admin-control" disabled={liveBusy}
-              onClick={() => setLiveResult({ ...liveResult, proposal: null })}>Cancel</button>
-          </div>
+    {!config && !configError && <p className="agent-card agent-state" role="status"><LoaderCircle size={16} className="spin" aria-hidden="true" />Checking access…</p>}
+    {view === 'live' && config && <div className="agent-layout">
+      <div className="agent-main">
+        <section className="agent-card" aria-labelledby="live-questions-title">
+          <h3 id="live-questions-title">Ask the live agent</h3>
+          {config.liveQuestionAvailable ? <form className="agent-form" onSubmit={event => {
+            event.preventDefault();
+            void runLiveAction({ action: 'ask', source: liveSource, question: liveQuestion });
+          }}>
+            <label className="agent-source-field">Data source<select value={liveSource} disabled={liveBusy} onChange={event => setLiveSource(event.target.value as LiveSource)}>
+              <option value="retail">Retail orders</option>
+              <option value="drive" disabled={!config.driveTestAvailable}>Google Drive folder</option>
+              <option value="both" disabled={!config.driveTestAvailable}>Retail orders and Google Drive</option>
+            </select></label>
+            <label>Question or request<textarea value={liveQuestion} onChange={event => setLiveQuestion(event.target.value)}
+              maxLength={800} required disabled={liveBusy} placeholder="How many retail orders were placed in the last 7 days?" /></label>
+            <div className="agent-form-footer">
+              <p>Use an order reference for lookups or review requests. Keep contact details and credentials out of the question.</p>
+              <button className="button button-small" disabled={liveBusy || !liveQuestion.trim()}>
+                {liveBusy ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <SendHorizontal size={16} aria-hidden="true" />}
+                {liveBusy ? 'Working…' : 'Ask live agent'}
+              </button>
+            </div>
+          </form> : <p className="agent-notice" role="status">Configure the hosted Master Operations Agent on the server to ask live questions.</p>}
+          {liveError && <p className="form-error" role="alert">{liveError}</p>}
+        </section>
+        {queueNotice && <p className="agent-card agent-state agent-success" role="status"><CircleCheck size={16} aria-hidden="true" />{queueNotice}</p>}
+        {liveResult && <article className="agent-card agent-answer" aria-live="polite">
+          <h3>Agent response</h3>
+          <p className="agent-answer-text">{liveResult.answer}</p>
+          <div className="agent-answer-sources"><strong>Sources</strong><ul>{liveResult.sources.map(source => <li key={source}>{source}</li>)}</ul></div>
+          {liveResult.proposal && <div className="agent-proposal">
+            <div><h4>Confirm AI review</h4><p>Queue review for <strong>{liveResult.proposal.reference}</strong>?</p></div>
+            <div className="agent-actions">
+              <button type="button" className="admin-control" disabled={liveBusy}
+                onClick={() => setLiveResult({ ...liveResult, proposal: null })}>Cancel</button>
+              <button type="button" className="button button-small" disabled={liveBusy} onClick={() => {
+                if (liveResult.proposal) void runLiveAction({ action: 'confirm-review', token: liveResult.proposal.token });
+              }}>Confirm and queue review</button>
+            </div>
+          </div>}
+        </article>}
+      </div>
+      <section className="agent-card agent-drive" aria-labelledby="live-drive-title">
+        <div className="agent-drive-heading">
+          <span className="agent-drive-icon"><FolderOpen size={19} aria-hidden="true" /></span>
+          <div><h3 id="live-drive-title">Google Drive</h3><p>Read-only connection</p></div>
+        </div>
+        <p className="agent-status" data-state={driveBusy ? 'pending' : driveError ? 'error' : driveResult ? 'connected' : 'idle'} role="status">{driveStatus}</p>
+        {config.driveTestAvailable ? <button type="button" className="admin-control agent-test" disabled={driveBusy} onClick={testDrive}>
+          {driveBusy ? 'Testing connection…' : 'Test connection'}
+          {driveBusy ? <LoaderCircle className="spin" size={15} aria-hidden="true" /> : <ArrowUpRight size={15} aria-hidden="true" />}
+        </button> : <p className="agent-notice">{config.driveTestSetupMessage ?? 'The Drive connection is unavailable.'}</p>}
+        {driveError && <p className="form-error" role="alert">{driveError}</p>}
+        {driveResult && <div className="agent-drive-result" aria-live="polite">
+          <p><strong>{driveResult.folder.title}</strong><span>{driveResult.files.length} {driveResult.files.length === 1 ? 'item' : 'items'}</span></p>
+          <p className="agent-folder-id">Folder ID · {driveResult.folder.id}</p>
+          {!!driveResult.files.length && <ul>{driveResult.files.map(file => <li key={file.id}>
+            <FileText size={16} aria-hidden="true" /><div><strong>{file.title}</strong><small title={file.mimeType}>{driveFileKinds[file.mimeType] ?? 'File'}</small></div>
+          </li>)}</ul>}
         </div>}
-      </div>}
-    </section>}
-    {view === 'live' && config && <section className="admin-file" aria-labelledby="live-drive-title">
-      <h3 id="live-drive-title">Live Google Drive connection</h3>
-      <p role="status">{driveBusy ? 'Checking the saved Drive connection…' : driveResult ? 'Connected' : driveError ? 'Test failed' :
-        config.driveTestAvailable ? 'Ready to test' : config.driveTestSetupMessage ?? 'Unavailable'}</p>
-      {config.driveTestAvailable && <button type="button" className="button button-small" disabled={driveBusy} onClick={testDrive}>
-        {driveBusy ? 'Testing…' : 'Test live Google Drive connection'}
-      </button>}
-      {driveError && <p className="form-error" role="alert">{driveError}</p>}
-      {driveResult && <div aria-live="polite">
-        <p><strong>{driveResult.folder.title}</strong> · {driveResult.files.length} {driveResult.files.length === 1 ? 'item' : 'items'}</p>
-        <p className="admin-source">Folder ID · {driveResult.folder.id}</p>
-        {!!driveResult.files.length && <ul className="admin-documents">{driveResult.files.map(file =>
-          <li key={file.id}>{file.title} · {file.mimeType}</li>
-        )}</ul>}
-      </div>}
-    </section>}
-    {view === 'sandbox' && config && <section aria-labelledby="agent-sandbox-title">
-      <h3 id="agent-sandbox-title">Text-only sandbox</h3>
-      <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check the server’s OpenAI settings and APP_URL.'}</p>
-      {config.enabled && <>
-        {!hosted && <div className="admin-filters">
-          {examples.map(example => <button key={example} className="text-link" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
-        </div>}
-        <form className="stacked-form" onSubmit={ask}>
-          <label>Sandbox question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
-          <p className="admin-source">Questions go to OpenAI. Use fictional details and keep credentials out.</p>
-          <button className="button button-small" disabled={busy || !question.trim()}>{busy ? 'Running…' : 'Run sandbox'}</button>
-        </form>
-      </>}
-      {error && <p className="form-error" role="alert">{error}</p>}
-      {result && <div className="admin-file" aria-live="polite">
-        <p style={{ whiteSpace: 'pre-wrap' }}>{result.answer}</p>
-        {!!result.sources.length && <p className="admin-source">Sources · {result.sources.join(' · ')}</p>}
-        <p className="admin-source">{result.usage ? result.usage.inputTokens + ' input tokens · ' + result.usage.outputTokens + ' output tokens' : 'Token usage unavailable'}</p>
-      </div>}
-    </section>}
+      </section>
+    </div>}
+    {view === 'sandbox' && config && <div className="agent-main agent-sandbox">
+      <section className="agent-card" aria-labelledby="agent-sandbox-title">
+        <h3 id="agent-sandbox-title">Text-only sandbox</h3>
+        {config.enabled ? <>
+          {!hosted && <p className="agent-model">{config.model}</p>}
+          <form className="agent-form" onSubmit={ask}>
+            <label>Sandbox question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
+            {!hosted && <div className="agent-examples">
+              {examples.map(example => <button key={example} className="admin-control" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
+            </div>}
+            <div className="agent-form-footer"><p>Use fictional details and keep credentials out of questions sent to OpenAI.</p>
+              <button className="button button-small" disabled={busy || !question.trim()}>
+                {busy ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <SendHorizontal size={16} aria-hidden="true" />}
+                {busy ? 'Running…' : 'Run sandbox'}
+              </button>
+            </div>
+          </form>
+        </> : <p className="agent-notice" role="status">Check the server’s OpenAI settings and APP_URL to enable the sandbox.</p>}
+        {error && <p className="form-error" role="alert">{error}</p>}
+      </section>
+      {result && <article className="agent-card agent-answer" aria-live="polite">
+        <h3>Sandbox response</h3>
+        <p className="agent-answer-text">{result.answer}</p>
+        {!!result.sources.length && <div className="agent-answer-sources"><strong>Sources</strong><ul>{result.sources.map(source => <li key={source}>{source}</li>)}</ul></div>}
+        {result.usage && <p className="agent-model">{result.usage.inputTokens} input tokens · {result.usage.outputTokens} output tokens</p>}
+      </article>}
+    </div>}
   </section>;
 }
