@@ -20,7 +20,7 @@ export async function GET() {
     const config = operationsAgentConfig();
     const drive = driveTestSetup();
     return Response.json({ enabled: !!config, mode: config?.mode ?? null, model: config?.mode === 'responses' ? config.model : null,
-      driveTestAvailable: !!drive.config, driveTestSetupMessage: drive.message }, { headers });
+      liveQuestionAvailable: config?.mode === 'hosted', driveTestAvailable: !!drive.config, driveTestSetupMessage: drive.message }, { headers });
   } catch (error) {
     return failure(error);
   }
