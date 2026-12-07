@@ -16,6 +16,7 @@ const examples = [
 ];
 
 export default function AdminAgent() {
+  const [view, setView] = useState<'live' | 'sandbox'>('live');
   const [config, setConfig] = useState<{
     enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null;
     driveTestAvailable: boolean; driveTestSetupMessage: string | null;
@@ -24,6 +25,7 @@ export default function AdminAgent() {
   const [result, setResult] = useState<Result>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [configError, setConfigError] = useState('');
   const [driveBusy, setDriveBusy] = useState(false);
   const [driveResult, setDriveResult] = useState<DriveResult>();
   const [driveError, setDriveError] = useState('');
@@ -33,7 +35,7 @@ export default function AdminAgent() {
       if (!response.ok) throw new Error('Could not load agent access.');
       setConfig(await response.json());
     }).catch(() => {
-      if (!controller.signal.aborted) setError('Could not load agent access.');
+      if (!controller.signal.aborted) setConfigError('Could not load agent access.');
     });
     return () => controller.abort();
   }, []);
@@ -78,7 +80,13 @@ export default function AdminAgent() {
   const hosted = config?.mode === 'hosted';
   return <section className="admin-panel" aria-labelledby="master-agent-title">
     <h2 id="master-agent-title">Master Operations Agent</h2>
-    {config && <section className="admin-file" aria-labelledby="live-drive-title">
+    <div className="agent-mode-switch" role="group" aria-label="Agent mode">
+      <button type="button" className="admin-control" aria-pressed={view === 'live'} onClick={() => setView('live')}>Live</button>
+      <button type="button" className="admin-control" aria-pressed={view === 'sandbox'} onClick={() => setView('sandbox')}>Sandbox</button>
+    </div>
+    {configError && <p className="form-error" role="alert">{configError}</p>}
+    {!config && !configError && <p role="status">Checking access…</p>}
+    {view === 'live' && config && <section className="admin-file" aria-labelledby="live-drive-title">
       <h3 id="live-drive-title">Live Google Drive connection</h3>
       <p role="status">{driveBusy ? 'Checking the saved Drive connection…' : driveResult ? 'Connected' : driveError ? 'Test failed' :
         config.driveTestAvailable ? 'Ready to test' : config.driveTestSetupMessage ?? 'Unavailable'}</p>
@@ -94,25 +102,25 @@ export default function AdminAgent() {
         )}</ul>}
       </div>}
     </section>}
-    <h3>Text-only sandbox</h3>
-    <p className="admin-source">The sandbox accepts text questions. Use Live Google Drive connection above to check Drive access.</p>
-    {config ? <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check the server’s OpenAI settings and APP_URL.'}</p> : !error && <p role="status">Checking access…</p>}
-    {config?.enabled && <>
-      {!hosted && <div className="admin-filters">
-        {examples.map(example => <button key={example} className="text-link" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
+    {view === 'sandbox' && config && <section aria-labelledby="agent-sandbox-title">
+      <h3 id="agent-sandbox-title">Text-only sandbox</h3>
+      <p>{config.enabled ? hosted ? 'Ready to run' : 'Ready · ' + config.model : 'Sandbox unavailable. Check the server’s OpenAI settings and APP_URL.'}</p>
+      {config.enabled && <>
+        {!hosted && <div className="admin-filters">
+          {examples.map(example => <button key={example} className="text-link" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
+        </div>}
+        <form className="stacked-form" onSubmit={ask}>
+          <label>Sandbox question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
+          <p className="admin-source">Questions go to OpenAI. Use fictional details and keep credentials out.</p>
+          <button className="button button-small" disabled={busy || !question.trim()}>{busy ? 'Running…' : 'Run sandbox'}</button>
+        </form>
+      </>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      {result && <div className="admin-file" aria-live="polite">
+        <p style={{ whiteSpace: 'pre-wrap' }}>{result.answer}</p>
+        {!!result.sources.length && <p className="admin-source">Sources · {result.sources.join(' · ')}</p>}
+        <p className="admin-source">{result.usage ? result.usage.inputTokens + ' input tokens · ' + result.usage.outputTokens + ' output tokens' : 'Token usage unavailable'}</p>
       </div>}
-      <form className="stacked-form" onSubmit={ask}>
-        <label>Sandbox question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
-        <p className="admin-source">Questions go to OpenAI. Use fictional details and keep credentials out.</p>
-        <button className="button button-small" disabled={busy || !question.trim()}>{busy ? 'Running…' : 'Run sandbox'}</button>
-      </form>
-    </>}
-    {error && <p className="form-error" role="alert">{error}</p>}
-    {result && <div className="admin-file" aria-live="polite">
-      <p style={{ whiteSpace: 'pre-wrap' }}>{result.answer}</p>
-      {!!result.sources.length && <p className="admin-source">Sources · {result.sources.join(' · ')}</p>}
-      <p className="admin-source">{result.usage ? result.usage.inputTokens + ' input tokens · ' + result.usage.outputTokens + ' output tokens' : 'Token usage unavailable'}</p>
-    </div>}
-    <p className="admin-source">Provider credit · Unavailable</p>
+    </section>}
   </section>;
 }

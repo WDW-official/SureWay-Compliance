@@ -3056,6 +3056,25 @@ textarea{
 .admin-control:disabled{
   opacity:.6
 }
+.agent-mode-switch{
+  display:inline-flex;
+  gap:4px;
+  width:max-content;
+  max-width:100%;
+  padding:4px;
+  border:1px solid var(--admin-outline);
+  border-radius:12px;
+  background:var(--admin-surface)
+}
+.agent-mode-switch .admin-control{
+  min-width:88px;
+  border-color:transparent
+}
+.agent-mode-switch .admin-control[aria-pressed=true]{
+  background:var(--surface-tint);
+  color:var(--accent-ink);
+  border-color:var(--accent)
+}
 .admin-password{
   display:grid;
   gap:7px
