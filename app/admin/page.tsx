@@ -13,7 +13,7 @@ import {
   Building2, Eye, EyeOff, FileClock, FileText, FolderOpen, LayoutDashboard, LogOut, Menu, MessageSquareText, PackageCheck, Receipt,
   RefreshCw, Search, ShieldAlert, ShieldCheck, UsersRound, Wallet, type LucideIcon
 } from 'lucide-react';
-import { money, services, statusLabels, statuses, uploadKindLabels, type UploadKind, type VehicleUse } from '@/lib/catalog';
+import { money, services, statusLabels, statuses, uploadKindLabels, type UploadKind, type UploadServiceId, type VehicleUse } from '@/lib/catalog';
 import { refundLabels, refundPausesFulfillment } from '@/lib/refunds';
 import { orderViews, type OrderView } from '@/lib/admin-orders';
 import { renewalBands, renewalStatus, type RenewalBand, type RenewalState } from '@/lib/renewals';
@@ -34,7 +34,7 @@ type Order = Row & Archive & {
   vehicleUse?: VehicleUse;
   address: string; paidAt?: string; paystackTransactionId?: string; documentsCreatedAt?: string;
   insurance?: { kind: string }; documents: StaffDocument[];
-  uploads: { id: string; name: string; documentType?: UploadKind }[];
+  uploads: { id: string; name: string; documentType?: UploadKind; serviceId?: UploadServiceId }[];
   refund?: { status: string; reference: string; amountKobo: number };
   aiReview?: {
     state: 'queued' | 'running' | 'awaiting_review' | 'followup_queued' | 'reviewed' | 'failed' | 'stale';
@@ -264,7 +264,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       ? <ul className="admin-documents">{order.uploads.map((file, index) => <li key={file.id} className="admin-document-row">
         <FileText size={19} aria-hidden="true" />
         <div><button type="button" className="admin-document-link" onClick={() => setPreviewIndex(index)}>{file.name}</button>
-          {file.documentType && <small>{uploadKindLabels[file.documentType]}</small>}
+          {file.documentType && <small>{uploadKindLabels[file.documentType]}{file.serviceId && ` · ${documentTypeName(file.serviceId)}`}</small>}
         </div>
         <button type="button" className="admin-control admin-preview-button" aria-label={`Preview ${file.name}`} onClick={() => setPreviewIndex(index)}><Eye size={16} aria-hidden="true" />Preview</button>
       </li>)}</ul>

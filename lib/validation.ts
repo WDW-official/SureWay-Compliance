@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requiredPermitUploads, requestKinds, services, servicesForVehicle, uploadKinds, validVehicleValue, vehicleTypes, vehicleUses } from './catalog';
+import { requiredPermitUploads, requestKinds, services, servicesForVehicle, uploadKinds, uploadServiceIds, validVehicleValue, vehicleTypes, vehicleUses } from './catalog';
 const phone = z.string().trim().regex(/^\+?[\d\s()-]{10,20}$/, 'Enter a valid phone number').refine(value => { const digits = value.replace(/\D/g, ''); return digits.length >= 10 && digits.length <= 15; }, 'Enter a valid phone number');
 const contact = {
   name: z.string().trim().min(2).max(100),
@@ -26,7 +26,8 @@ export const orderSchema = z.object({
   channel: z.enum(['email', 'whatsapp', 'both']),
   uploads: z.array(z.object({
     token: z.string().min(1).max(1500),
-    documentType: z.enum(uploadKinds)
+    documentType: z.enum(uploadKinds),
+    serviceId: z.enum(uploadServiceIds).optional()
   })).max(10).default([]),
   documentsBelongToVehicle: z.boolean().default(false),
   aiDocumentReviewConsent: z.boolean().default(false),
@@ -46,12 +47,16 @@ export const orderSchema = z.object({
     issue('address', 'Enter a Lagos delivery address');
   }
   const { permits, kinds } = requiredPermitUploads(order.services, order.requests);
+  if (order.uploads.some(file => file.serviceId && (file.documentType !== 'other' ||
+    (file.serviceId === 'insurance' ? !order.insurance : !order.services.includes(file.serviceId))))) {
+    issue('uploads', 'Attach supporting documents to a service in this order.');
+  }
   if (permits.some(id => !order.requests[id])) {
     issue('requests', 'Select new or renewal for every CMR or Tint Permit request.');
   } else if (permits.length) {
-    if (!order.uploads.some(file => kinds.some(kind => kind === file.documentType))) {
-      issue('uploads', kinds.length === 1 ? 'Upload the Vehicle Licence for this vehicle.' :
-        'Upload Proof of Ownership or the Vehicle Licence for this vehicle.');
+    if (!order.uploads.some(file => kinds.includes(file.documentType))) {
+      issue('uploads', kinds.length === 1 ? 'Upload Proof of Ownership for this vehicle.' :
+        'Upload either Proof of Ownership or a Vehicle Licence.');
     } else if (!order.documentsBelongToVehicle) {
       issue('documentsBelongToVehicle', 'Confirm the uploaded documents belong to this vehicle.');
     }

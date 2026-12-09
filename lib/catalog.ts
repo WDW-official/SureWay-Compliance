@@ -140,11 +140,18 @@ export const uploadKindLabels: Record<UploadKind, string> = {
   other: 'Other document'
 };
 
-export function requiredPermitUploads(ids: readonly string[], requests: RequestKinds) {
+export const permitEvidenceVersion = 2;
+export const permitUploadGuidance = 'New applications require Proof of Ownership. Renewals accept either Proof of Ownership or a Vehicle Licence.';
+export const uploadServiceIds = [...services.map(service => service.id), 'insurance'] as const;
+export type UploadServiceId = typeof uploadServiceIds[number];
+
+export function permitDocumentKinds(request: RequestKinds[PermitId], version = permitEvidenceVersion): readonly UploadKind[] {
+  return request === 'new' ? [version === 1 ? 'vehicle-licence' : 'proof-of-ownership'] : ['proof-of-ownership', 'vehicle-licence'];
+}
+
+export function requiredPermitUploads(ids: readonly string[], requests: RequestKinds, version = permitEvidenceVersion) {
   const permits = permitIds.filter(id => ids.includes(id));
-  const kinds = permits.some(id => requests[id] === 'new')
-    ? (['vehicle-licence'] as const)
-    : (['vehicle-licence', 'proof-of-ownership'] as const);
+  const kinds = permitDocumentKinds(permits.some(id => requests[id] === 'new') ? 'new' : 'renewal', version);
   return { permits, kinds };
 }
 export const money = (amount: number, decimals = false) => new Intl.NumberFormat('en-NG', {

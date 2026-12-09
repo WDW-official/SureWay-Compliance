@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'node:crypto';
 import { orderSchema } from '@/lib/validation';
-import { calculatePricing } from '@/lib/catalog';
+import { calculatePricing, permitEvidenceVersion } from '@/lib/catalog';
 import { db, requireCheckout, failure, randomToken, hash, sameOrigin, limit, indexes } from '@/lib/server';
 import { resolveUpload } from '@/lib/files';
+import { nameOrderUploads } from '@/lib/order-upload-names';
 export async function POST(request: Request) {
   try {
     sameOrigin(request);
@@ -22,7 +23,9 @@ export async function POST(request: Request) {
     if (Math.round(pricing.total * 100) !== data.quotedTotalKobo) {
       return NextResponse.json({ error: 'Your price has changed. Refresh the page and review the updated total.' }, { status: 409 });
     }
-    const uploads = data.uploads.map(({ token, documentType }) => ({ ...resolveUpload(token), documentType }));
+    const uploads = nameOrderUploads(data.uploads.map(({ token, documentType, serviceId }) => ({
+      ...resolveUpload(token), documentType, ...(serviceId && { serviceId })
+    })), data.plate, data.insurance?.kind);
     if (new Set(uploads.map(file => file.publicId)).size !== uploads.length) {
       return NextResponse.json({ error: 'Upload each document only once.' }, { status: 400 });
     }
@@ -30,6 +33,7 @@ export async function POST(request: Request) {
     await (await db()).collection('orders').insertOne({
       ...data,
       customerType: 'b2c',
+      permitEvidenceVersion,
       aiDocumentReviewConsent: paymentMode === 'live' && data.aiDocumentReviewConsent,
       uploads,
       delivery: data.services.length ? data.delivery : 'collection',

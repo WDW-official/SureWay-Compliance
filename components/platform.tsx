@@ -12,16 +12,17 @@ import heroDocuments from '@/assets/hero-documents.webp';
 import heroNumberPlate from '@/assets/hero-number-plate.webp';
 import registrationDocuments from '@/assets/registration-documents.webp';
 import BrandLogo, { ModalLogo } from '@/components/brand-logo';
+import CheckoutDocumentPreview from '@/components/checkout-document-preview';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, FileText, ShieldCheck, CarFront, Truck, UserRound, UsersRound, ShoppingCart, Menu, X, Plus, Minus, MapPin, Mail, MessageCircle, Headset, PhoneCall, Gauge, LockKeyhole, UploadCloud, Search, CircleHelp, Building2, Sparkles, Package, PackageCheck, LoaderCircle, CheckCircle2, Download } from 'lucide-react';
 import {
   services, vehicleTypes, vehicleUses, servicesForVehicle, calculatePricing, money, statusLabels,
   LAGOS_DELIVERY_FEE, THIRD_PARTY_PREMIUM, COMPREHENSIVE_PERCENT, insuranceLabels,
-  requiredPermitUploads, uploadKinds, uploadKindLabels, validVehicleValue,
-  type Delivery, type VehicleType, type VehicleUse, type Insurance, type RequestKinds, type UploadKind
+  requiredPermitUploads, permitUploadGuidance, uploadKindLabels, validVehicleValue,
+  type Delivery, type VehicleType, type VehicleUse, type Insurance, type RequestKinds, type UploadKind, type UploadServiceId
 } from '@/lib/catalog';
 type Panel = 'checkout' | 'fleet' | 'registration' | 'support' | 'track' | null;
-type CheckoutFile = { file: File; documentType: UploadKind };
+type CheckoutFile = { id: number; file: File; documentType: UploadKind; serviceId?: UploadServiceId };
 type Customer = {
   name: string;
   email: string;
@@ -105,7 +106,9 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const [vehicleValue, setVehicleValue] = useState('');
   const [requests, setRequests] = useState<RequestKinds>({});
   const [documentsBelongToVehicle, setDocumentsBelongToVehicle] = useState(false);
+  const [pickerError, setPickerError] = useState<{ pickerId: string; message: string } | null>(null);
   const uploadCache = useRef(new WeakMap<File, { token: string; expiresAt: number }>());
+  const nextFileId = useRef(0);
   const pendingOrder = useRef<{ payload: string; reference: string; accessToken: string } | null>(null);
   const insurance: Insurance | undefined = insuranceKind === 'third-party' ? { kind: insuranceKind } :
     insuranceKind === 'comprehensive' && validVehicleValue(Number(vehicleValue))
@@ -115,9 +118,12 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const totals = calculatePricing(selected, delivery, vehicle, insurance);
   const { permits, kinds: requiredUploadKinds } = requiredPermitUploads(selected, requests);
   const uploadRequirement = requiredUploadKinds.length === 1
-    ? 'Upload the Vehicle Licence for this vehicle.'
-    : 'Upload Proof of Ownership or the Vehicle Licence for this vehicle.';
-  const hasRequiredUpload = files.some(file => requiredUploadKinds.some(kind => kind === file.documentType));
+    ? 'Upload Proof of Ownership for this vehicle.'
+    : 'Upload either Proof of Ownership or a Vehicle Licence.';
+  const serviceGroups = services.filter(service => selected.includes(service.id));
+  const activeUploads = files.filter(({ serviceId }) => serviceId === 'insurance'
+    ? Boolean(insurance) : serviceId ? selected.includes(serviceId) : permits.length > 0);
+  const hasRequiredUpload = activeUploads.some(file => requiredUploadKinds.includes(file.documentType));
   useEffect(() => {
     fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
       if (c) {
@@ -208,6 +214,11 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   }, [step, panel]);
   function toggle(id: string) {
     setSelected(s => s.includes(id) ? s.filter(v => v !== id) : [...s, id]);
+    if (selected.includes(id)) {
+      const removingLastPermit = permits.length === 1 && permits[0] === id;
+      setFiles(previous => previous.filter(({ serviceId }) => serviceId ? serviceId !== id : !removingLastPermit));
+      setDocumentsBelongToVehicle(false);
+    }
     if (id === 'cmr' || id === 'tint') {
       setRequests(previous => ({ ...previous, [id]: undefined }));
     }
@@ -217,6 +228,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     setMenu(false);
     setStep(1);
     setError('');
+    setPickerError(null);
     setSuccess('');
     setTrackResult(null);
     setTrackEmail('');
@@ -282,6 +294,62 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     if (!documentsBelongToVehicle) return 'Confirm the uploaded documents belong to this vehicle.';
     return '';
   }
+  function addUploads(input: HTMLInputElement, pickerId: string, documentType: UploadKind, serviceId?: UploadServiceId) {
+    const chosen = Array.from(input.files ?? []);
+    input.value = '';
+    if (!chosen.length) return;
+    if (chosen.some(file => !/\.(pdf|jpe?g|png)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024)) {
+      setPickerError({ pickerId, message: 'Choose non-empty PDF, JPG or PNG files up to 10 MB each.' });
+      return;
+    }
+    const replacing = documentType !== 'other';
+    const retained = activeUploads.filter(upload => !replacing || upload.documentType !== documentType);
+    if (retained.length + chosen.length > 10) {
+      setPickerError({ pickerId, message: 'Upload a maximum of 10 files per order.' });
+      return;
+    }
+    setFiles([...retained, ...chosen.map(file => ({ id: nextFileId.current++, file, documentType, serviceId }))]);
+    setDocumentsBelongToVehicle(false);
+    setError('');
+    setPickerError(null);
+  }
+  function renderPicker(group: UploadServiceId, documentType: UploadKind, requirement: 'Required' | 'Choose one' | 'Optional', serviceName?: string) {
+    const serviceId = documentType === 'other' ? group : undefined;
+    const assigned = activeUploads.filter(upload => upload.documentType === documentType && upload.serviceId === serviceId);
+    const pickerId = `upload-${group}-${documentType}`;
+    const requirementId = requirement === 'Choose one' ? `${group}-choose-one` : `${pickerId}-requirement`;
+    return (
+      <div className="checkout-picker">
+        <label className="checkout-picker-row">
+          <span className="checkout-picker-heading">
+            <span id={`${pickerId}-name`}>{serviceName ?? (documentType === 'other' ? 'Other documents' : uploadKindLabels[documentType])}</span>
+            {requirement !== 'Choose one' && <small id={requirementId} data-requirement={requirement}>{requirement}</small>}
+          </span>
+          <span id={`${pickerId}-action`} className="checkout-picker-action">
+            <UploadCloud size={16} aria-hidden="true" />
+            {documentType !== 'other' && assigned.length > 0 ? 'Replace' : 'Add'}
+          </span>
+          <input className="sr-only" type="file" multiple={documentType === 'other'} accept=".pdf,.jpg,.jpeg,.png"
+            aria-labelledby={`${pickerId}-action ${pickerId}-name${serviceName ? '' : ` ${group}-upload-title`}`}
+            aria-describedby={`${requirementId} checkout-file-limits`}
+            onChange={event => addUploads(event.currentTarget, pickerId, documentType, serviceId)} />
+        </label>
+        {pickerError?.pickerId === pickerId && <p className="checkout-picker-error" role="alert">{pickerError.message}</p>}
+        {assigned.map(({ id, file }) => (
+          <div className="checkout-attachment" key={id}>
+            <CheckoutDocumentPreview file={file} />
+            <span className="checkout-attachment-name" title={file.name}>{file.name}</span>
+            <button type="button" onClick={() => {
+              setFiles(previous => previous.filter(upload => upload.id !== id));
+              setDocumentsBelongToVehicle(false);
+              setError('');
+              setPickerError(null);
+            }} aria-label={`Remove ${file.name}`}><X size={16} /></button>
+          </div>
+        ))}
+      </div>
+    );
+  }
   async function pay() {
     const uploadError = documentStepError();
     if (uploadError) {
@@ -318,7 +386,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
         return;
       }
       const uploads = [];
-      for (const { file, documentType } of files) {
+      for (const { file, documentType, serviceId } of activeUploads) {
         let cached = uploadCache.current.get(file);
         if (!cached || cached.expiresAt < Date.now()) {
           const form = new FormData();
@@ -329,7 +397,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
           cached = { token: String(data.token), expiresAt: Date.now() + 55 * 60 * 1000 };
           uploadCache.current.set(file, cached);
         }
-        uploads.push({ token: cached.token, documentType });
+        uploads.push({ token: cached.token, documentType, serviceId });
       }
       const payload = JSON.stringify({
         ...customer,
@@ -599,7 +667,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
          </div>
          <h3>{service.name}</h3>
          <p>{service.description}
-          {(service.id === 'cmr' || service.id === 'tint') && <small className="service-requirement">New: Vehicle Licence. Renewal: Vehicle Licence or Proof of Ownership.</small>}
+          {(service.id === 'cmr' || service.id === 'tint') && <small className="service-requirement">{permitUploadGuidance}</small>}
          </p>
          <div className="service-pricing">
           <span><strong>{money(service.fee)}</strong><small>Document fee</small></span>
@@ -730,14 +798,14 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
             setCategory('Permits');
             scrollServices();
           }}><Check size={18} /> Permits & certificates</button><button onClick={() => open('registration')}><Plus size={18} /> New vehicle registration</button></div><button onClick={scrollServices}>All services <ArrowUpRight size={16} /></button><Link href="/service-documents" onClick={() => setMenu(false)}>Service Documents <ArrowUpRight size={16} /></Link><a href="#how-it-works" onClick={() => setMenu(false)}>How it works <ArrowUpRight size={16} /></a><button onClick={() => open('fleet')}>For organizations <ArrowUpRight size={16} /></button><button onClick={() => open('track')}>Track your order <ArrowUpRight size={16} /></button><button onClick={() => open('support')}>Get support <ArrowUpRight size={16} /></button><button className="button" onClick={() => open('support')}>Talk to our team <ArrowRight size={17} /></button></div></div>}
- {panel && <div className="modal-backdrop" onClick={() => !busy && setPanel(null)}><section className={'modal ' + (panel === 'checkout' ? 'checkout-modal' : '')} role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={e => e.stopPropagation()}><div className="modal-top"><ModalLogo /><button ref={closeRef} onClick={() => setPanel(null)} disabled={busy} aria-label="Close dialog"><X size={22} /></button></div>
+ {panel && <div className="modal-backdrop" onClick={() => !busy && setPanel(null)}><section className={panel === 'checkout' ? `modal checkout-modal${step === 2 ? ' checkout-documents' : ''}` : 'modal'} role="dialog" aria-modal="true" aria-labelledby="modal-title" onClick={e => e.stopPropagation()}><div className="modal-top"><ModalLogo /><button ref={closeRef} onClick={() => setPanel(null)} disabled={busy} aria-label="Close dialog"><X size={22} /></button></div>
  {success ? <div className="success-panel"><h2 id="modal-title" className="modal-heading">
   <span className="success-icon" aria-hidden="true"><CheckCheck size={34} /></span>
   {success === 'enquiry' ? demo ? 'Your enquiry is ready.' : 'We’ll take it from here.' : 'Your preview order is ready.'}
  </h2><p>{demo ? success === 'enquiry' ? 'Saved in this browser for this preview. This enquiry has not been sent to the SureWay team.' : 'No payment has been taken and no request has been sent. Your preview order is saved in this browser.' : 'Our team has received your enquiry and will contact you to discuss the next steps.'}</p>{success !== 'enquiry' && <div className="reference-box"><small>YOUR ORDER REFERENCE</small><strong>{success}</strong><button className="text-link" onClick={() => {
               navigator.clipboard?.writeText(success);
               setToast('Order reference copied');
-            }}>Copy reference</button></div>}<button className="button" onClick={() => setPanel(null)}>Back to SureWay <ArrowRight size={17} /></button></div> : panel === 'checkout' ? <><h2 id="modal-title">Let’s get your documents sorted.</h2><p className="modal-description">Just a few details, and we’ll take it from here.</p><div className="checkout-steps">{['Your details', 'Documents', 'Review & pay'].map((label, i) => <span key={label} aria-current={step === i + 1 ? 'step' : undefined} className={step === i + 1 ? 'active' : step > i + 1 ? 'done' : ''}><i>{step > i + 1 ? <Check size={12} /> : i + 1}</i>{label}</span>)}</div>
+            }}>Copy reference</button></div>}<button className="button" onClick={() => setPanel(null)}>Back to SureWay <ArrowRight size={17} /></button></div> : panel === 'checkout' ? <><h2 id="modal-title">{step === 2 ? 'Upload documents' : 'Let’s get your documents sorted.'}</h2>{step !== 2 && <p className="modal-description">Just a few details, and we’ll take it from here.</p>}<div className="checkout-steps">{['Your details', 'Documents', 'Review & pay'].map((label, i) => <span key={label} aria-current={step === i + 1 ? 'step' : undefined} className={step === i + 1 ? 'active' : step > i + 1 ? 'done' : ''}><i>{step > i + 1 ? <Check size={12} /> : i + 1}</i>{label}</span>)}</div>
  {step === 1 && <form className="checkout-details" onSubmit={event => {
    event.preventDefault();
    setError('');
@@ -766,50 +834,45 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
      }}><option value="">Choose request type</option><option value="new">New</option><option value="renewal">Renewal</option></select>
     </label>)}
    </div>
-   <p className="modal-footnote">{permits.every(id => requests[id]) ? uploadRequirement : 'New requests require the Vehicle Licence. Renewals require the Vehicle Licence or Proof of Ownership.'}</p>
   </>}
   <button className="button full-width" type="submit">Continue to documents <ArrowRight size={17} /></button>
  </form>}
  {step === 2 && <div>
-  <div className="upload-intro"><FileText size={23} /><div><h3>Your existing documents</h3><p>{permits.length ? uploadRequirement : 'Upload any relevant documents you’d like our team to review.'}</p></div></div>
-  <label className="upload-zone"><UploadCloud size={29} /><b>Choose files to upload</b><span>PDF, JPG or PNG · up to 10 MB each · 10 files maximum</span>
-   <input type="file" multiple accept=".pdf,.jpg,.jpeg,.png" onChange={event => {
-     const next = Array.from(event.currentTarget.files || []);
-     event.currentTarget.value = '';
-     if (next.some(file => !/\.(pdf|jpe?g|png)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024)) {
-       setError('Choose non-empty PDF, JPG or PNG files up to 10 MB each.');
-       return;
-     }
-     if (files.length + next.length > 10) {
-       setError('Upload a maximum of 10 files.');
-       return;
-     }
-     setError('');
-     setDocumentsBelongToVehicle(false);
-     setFiles(previous => [...previous, ...next.map(file => ({ file, documentType: 'other' as const }))]);
-   }} />
-  </label>
-  <div className="file-list">{files.map(({file, documentType}, index) => <div className="checkout-file" key={index}>
-   <FileText size={17} /><span>{file.name}<small>{(file.size / 1024).toFixed(0)} KB</small></span>
-   {permits.length > 0 && <select aria-label={`Document type for ${file.name}`} value={documentType} onChange={event => {
-     const kind = event.target.value as UploadKind;
-     setFiles(previous => previous.map((entry, i) => i === index ? { ...entry, documentType: kind } : entry));
-     setDocumentsBelongToVehicle(false);
-     setError('');
-   }}>{uploadKinds.map(kind => <option key={kind} value={kind}>{uploadKindLabels[kind]}</option>)}</select>}
-   <button onClick={() => {
-     setFiles(previous => previous.filter((_, i) => i !== index));
-     setDocumentsBelongToVehicle(false);
-     setError('');
-   }} aria-label={`Remove ${file.name}`}><X size={16} /></button>
-  </div>)}</div>
+  <div className="checkout-upload-notes">
+   <p id="checkout-file-limits">PDF, JPG or PNG · 10 MB each · 10 files total</p>
+   {permits.length > 1 && <p>CMR and Tint Permit share the same vehicle documents.</p>}
+  </div>
+  <div className="checkout-upload-groups">
+   {serviceGroups.map(({ id, name }) => {
+     const request = id === 'cmr' || id === 'tint' ? requests[id] : undefined;
+     return (
+       <section className="checkout-upload-group" key={id} aria-labelledby={request ? `${id}-upload-title` : `upload-${id}-other-name`}>
+        {request ? <>
+         <header className="checkout-upload-heading">
+           <h3 id={`${id}-upload-title`}>{name}</h3>
+           <span>{request === 'new' ? 'New' : 'Renewal'}</span>
+         </header>
+         {request === 'renewal' && <p className="checkout-upload-choice" id={`${id}-choose-one`}>Choose one of these documents</p>}
+         <div className="checkout-picker-grid">
+           {renderPicker(id, 'proof-of-ownership', request === 'new' ? 'Required' : 'Choose one')}
+           {renderPicker(id, 'vehicle-licence', request === 'new' ? 'Optional' : 'Choose one')}
+         </div>
+         {renderPicker(id, 'other', 'Optional')}
+        </> : renderPicker(id, 'other', 'Optional', name)}
+       </section>
+     );
+   })}
+   {insurance && <section className="checkout-upload-group" aria-labelledby="upload-insurance-other-name">
+     {renderPicker('insurance', 'other', 'Optional', insuranceLabels[insurance.kind])}
+   </section>}
+  </div>
   {permits.length > 0 && <label className="checkbox-label"><input type="checkbox" checked={documentsBelongToVehicle} onChange={event => {
     setDocumentsBelongToVehicle(event.target.checked);
     setError('');
-  }} /><span>I confirm the supporting documents belong to {customer.plate}.</span></label>}
-  <div className="info-box"><ShieldCheck size={18} /><span>{permits.length ? 'Your documents are kept private. Add and identify the required document before continuing.' : 'Your documents are kept private. You may continue without optional uploads.'}</span></div>
+  }} /><span>These documents belong to {customer.plate}.</span></label>}
+  {error && <div className="form-error" role="alert"><CircleHelp size={17} />{error}</div>}
   <div className="modal-actions">
-   <button className="back-button" onClick={() => { setError(''); setStep(1); }}><ChevronLeft size={16} /> Back</button>
+   <button className="back-button" onClick={() => { setError(''); setPickerError(null); setStep(1); }}><ChevronLeft size={16} /> Back</button>
    <button className="button" onClick={() => {
      const message = documentStepError();
      setError(message);
@@ -834,7 +897,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   </dl>
   <div className="info-box"><PackageCheck size={18} /><span>
    {hasDocuments && <>{needsDelivery ? customer.address : 'We’ll confirm the collection point when your documents are ready.'}<br /></>}
-   Soft copies via {customer.channel === 'both' ? 'email & WhatsApp' : customer.channel} · {files.length} file{files.length === 1 ? '' : 's'} attached
+   Soft copies via {customer.channel === 'both' ? 'email & WhatsApp' : customer.channel} · {activeUploads.length} file{activeUploads.length === 1 ? '' : 's'} attached
   </span></div>
   <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{demo ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
   {aiDocumentReviewAvailable && <label className="checkbox-label"><input type="checkbox" checked={aiDocumentReviewConsent} onChange={event => setAiDocumentReviewConsent(event.target.checked)} /><span>I agree to SureWay sharing my contact details, verified payment information and uploaded documents with OpenAI for an AI-assisted review after payment. This is optional.</span></label>}
@@ -865,7 +928,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   <span className="modal-feature-icon" aria-hidden="true">{panel === 'fleet' ? <Building2 size={26} /> : panel === 'registration' ? <CarFront size={26} /> : <MessageCircle size={26} />}</span>
   {panel === 'fleet' ? 'Let’s keep your fleet moving.' : panel === 'registration' ? 'New vehicle. Fresh start.' : 'A real person. Ready to help.'}
  </h2><p className="modal-description">{panel === 'fleet' ? 'Tell us a little about your organization. Our team will follow up to discuss your requirements and arrange the service.' : panel === 'registration' ? 'Share your details and tell us about your vehicle. We’ll get in touch with the requirements and a clear quote.' : 'Send us your question and our team will get back to you.'}</p><form onSubmit={enquiry} className="enquiry-form"><div className="form-grid"><label>Your name<input required name="name" autoComplete="name" minLength={2} maxLength={100} placeholder="Full name" /></label><label>{panel === 'fleet' ? 'Work email' : 'Email address'}<input required name="email" type="email" autoComplete="email" placeholder="you@example.com" /></label><label>Phone / WhatsApp<input required name="phone" type="tel" pattern="[+0-9 ]{10,20}" placeholder="+234 800 000 0000" /></label>{panel === 'fleet' && <><label>Organization<input required name="company" maxLength={150} placeholder="e.g. Unilever" /></label><label className="full-label">Number of vehicles<input required name="fleetSize" type="number" min="1" max="100000" placeholder="e.g. 25" /></label></>}</div>{panel === 'fleet' && <fieldset className="document-checkboxes"><legend>Which documents do you typically need?</legend>{services.map(s => <label key={s.id}><input name="documents" type="checkbox" value={s.name} />{s.name}</label>)}</fieldset>}<label className="full-label">{panel === 'registration' ? 'Tell us about your vehicle' : panel === 'support' ? 'How can we help?' : 'Anything else we should know?'}<textarea name="message" required={panel !== 'fleet'} minLength={panel !== 'fleet' ? 5 : 0} maxLength={3000} placeholder={panel === 'registration' ? 'Make, model, year, imported or locally purchased, and any documents you already have…' : panel === 'support' ? 'Your question or order reference…' : 'Your requirements, locations, or preferred time to call…'} /></label><label className="checkbox-label"><input name="consent" type="checkbox" required /><span>I agree to SureWay storing these details in Google Drive and contacting me about this request by email and WhatsApp.</span></label>{demo && <div className="demo-notice">Preview mode: this enquiry is saved in your browser and is not sent to the team.</div>}<button className="button full-width" disabled={busy}>{busy ? <LoaderCircle size={18} className="spin" /> : null}{demo ? 'Preview enquiry' : panel === 'registration' ? 'Request my registration quote' : 'Send to the SureWay team'}<ArrowRight size={17} /></button></form></>}
- {error && <div className="form-error" role="alert"><CircleHelp size={17} />{error}</div>}
+ {error && (panel !== 'checkout' || step !== 2) && <div className="form-error" role="alert"><CircleHelp size={17} />{error}</div>}
  </section></div>}
  </>;
 }

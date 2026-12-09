@@ -67,10 +67,19 @@ test('CMR and tint require a request type, the correct supporting evidence and v
   const mixed = { ...base, requests: { cmr: 'new', tint: 'renewal' }, documentsBelongToVehicle: true };
   assert.equal(orderSchema.safeParse(base).success, false);
   assert.equal(orderSchema.safeParse(mixed).success, false);
-  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [poc] }).success, false);
-  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [licence], documentsBelongToVehicle: false }).success, false);
-  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [licence] }).success, true);
-  assert.equal(orderSchema.safeParse({ ...mixed, requests: { cmr: 'renewal', tint: 'renewal' }, uploads: [poc] }).success, true);
+  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [licence] }).success, false);
+  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [poc], documentsBelongToVehicle: false }).success, false);
+  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [poc] }).success, true);
+  for (const document of [poc, licence]) {
+    assert.equal(orderSchema.safeParse({ ...mixed, requests: { cmr: 'renewal', tint: 'renewal' }, uploads: [document] }).success, true);
+  }
+});
+
+test('optional supporting uploads can be attached only to services in the order', () => {
+  const file = { token: 'supporting-file', documentType: 'other' };
+  assert.equal(orderSchema.parse({ ...order, uploads: [{ ...file, serviceId: 'vehicle-licence' }] }).uploads[0]?.serviceId, 'vehicle-licence');
+  assert.equal(orderSchema.safeParse({ ...order, uploads: [{ ...file, serviceId: 'roadworthiness' }] }).success, false);
+  assert.equal(orderSchema.safeParse({ ...order, uploads: [file] }).success, true);
 });
 
 test('allows insurance alone and rejects invalid values or unpriced vehicles', () => {

@@ -2,7 +2,7 @@ import { requireStaff } from '@/lib/staff';
 import { NextResponse } from 'next/server';
 import { db, failure, hash, randomToken, sameOrigin } from '@/lib/server';
 import { upload, type StoredFile } from '@/lib/files';
-import { statuses, statusLabels, type UploadKind } from '@/lib/catalog';
+import { statuses, statusLabels, type UploadKind, type UploadServiceId } from '@/lib/catalog';
 import { queue } from '@/lib/notifications';
 import { issuanceStatuses } from '@/lib/cancellation';
 import { refundPausesFulfillment } from '@/lib/refunds';
@@ -25,9 +25,9 @@ export async function GET(request: Request) {
     }).limit(reference ? 1 : 200).toArray();
     return NextResponse.json(orders.map(o => ({
       ...o,
-      uploads: ((o.uploads ?? []) as (StoredFile & { documentType?: UploadKind })[]).map(file => ({
+      uploads: ((o.uploads ?? []) as (StoredFile & { documentType?: UploadKind; serviceId?: UploadServiceId })[]).map(file => ({
         id: hash(file.publicId), name: file.name,
-        documentType: file.documentType
+        documentType: file.documentType, serviceId: file.serviceId
       })),
       documents: ((o.documents ?? []) as OrderDocument[]).map(file => ({
         name: file.name, id: file.id ?? hash(file.publicId), review: file.review, release: file.release, renewal: file.renewal

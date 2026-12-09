@@ -16,12 +16,15 @@ export async function withOrderReviewFiles<T>(
   const uploaded: string[] = [];
   const signal = AbortSignal.timeout(25000);
   try {
-    const results = await Promise.allSettled(files.map(async (file, index) => {
+    const results = await Promise.allSettled(files.map(async file => {
       const extension = /\.(pdf|jpg|png)$/i.exec(file.publicId)?.[1].toLowerCase();
       if (!extension || !Number.isInteger(file.bytes) || file.bytes < 1 || file.bytes > 10 * 1024 * 1024) {
         throw new Error('Unsupported order attachment.');
       }
-      const name = `document-${index + 1}.${extension}`;
+      const name = file.name;
+      if (!/^[A-Za-z0-9-]+\.(pdf|jpg|png)$/.test(name) || !name.endsWith(`.${extension}`)) {
+        throw new Error('Invalid order attachment name.');
+      }
       const source = await request(download(file).url, { cache: 'no-store', signal });
       if (!source.ok) throw new Error('Order attachment could not be read.');
       const bytes = await source.arrayBuffer();

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { recordVerifiedPayment } from '../lib/paystack';
 import { POST } from '../app/api/admin/orders/agent-review/route';
 import { buildOrderReviewDetails, buildPilotInput, executePaidReview, newPaidReview, paidReviewConfig, requestPilotAssessment, reviewPilotOrder } from '../lib/b2c-agent-pilot';
+import { nameOrderUploads } from '../lib/order-upload-names';
 
 const reference = 'SW-0000000000000001';
 const now = new Date('2026-12-05T11:00:00Z');
@@ -14,6 +15,16 @@ const order = {
   documentsBelongToVehicle: true
 };
 
+test('new permit orders are reviewed under the evidence rule in effect when they were placed', () => {
+  const application = { ...order, services: ['cmr'], requests: { cmr: 'new' } };
+  assert.deepEqual(buildPilotInput(application).permitEvidence, {
+    acceptableDocumentTypes: ['vehicle-licence'], evidenceTypePresent: true
+  });
+  assert.deepEqual(buildPilotInput({ ...application, permitEvidenceVersion: 2 }).permitEvidence, {
+    acceptableDocumentTypes: ['proof-of-ownership'], evidenceTypePresent: false
+  });
+});
+
 test('document review includes only selected contact and verified payment fields', () => {
   const details = buildOrderReviewDetails({ ...order, paidAt: now, authorization: { card_number: 'private card' }, accessTokenHash: 'private token' });
   assert.deepEqual(details.customer, { name: order.name, email: order.email, phone: order.phone, address: order.address });
@@ -22,6 +33,78 @@ test('document review includes only selected contact and verified payment fields
     transactionId: order.paystackTransactionId, orderReference: reference
   });
   assert.doesNotMatch(JSON.stringify(details), /private card|private token/);
+});
+
+test('retail uploads use the plate and upload slot with stable names for duplicates', () => {
+  const file = { name: 'scan_123.jpg', publicId: 'sureway/file.pdf', resourceType: 'raw', bytes: 8 };
+  const uploads = nameOrderUploads([
+    { ...file, documentType: 'proof-of-ownership' },
+    { ...file, documentType: 'other', serviceId: 'tint' },
+    { ...file, documentType: 'other', serviceId: 'tint' },
+    { ...file, documentType: 'other', serviceId: 'insurance' }
+  ], 'aaa 123-ab', 'third-party');
+  assert.deepEqual(uploads.map(upload => upload.name), [
+    'AAA123AB-Proof-of-Ownership.pdf',
+    'AAA123AB-Tint-Permit-Supporting-Document.pdf',
+    'AAA123AB-Tint-Permit-Supporting-Document-2.pdf',
+    'AAA123AB-Third-Party-Insurance-Supporting-Document.pdf'
+  ]);
+  assert.ok(uploads.every(upload => upload.originalName === file.name && upload.publicId === file.publicId));
+  assert.deepEqual(nameOrderUploads(uploads, 'aaa 123-ab', 'third-party'), uploads);
+});
+
+test('the live agent receives the slot-based name in the upload and workspace path', async () => {
+  const cloudSettings = {
+    CLOUDINARY_CLOUD_NAME: 'fixture', CLOUDINARY_API_KEY: 'fixture', CLOUDINARY_API_SECRET: 'fixture'
+  };
+  const previous = Object.entries(cloudSettings).map(([name, value]) => {
+    const original = process.env[name];
+    process.env[name] = value;
+    return [name, original] as const;
+  });
+  const content = '%PDF-123';
+  const application = { ...order, plate: 'AAA 123 AB', uploads: [{
+    name: 'original-scan.pdf', publicId: 'sureway/fixture.pdf', resourceType: 'raw',
+    bytes: content.length, documentType: 'proof-of-ownership'
+  }] };
+  try {
+    const expected = 'AAA123AB-Proof-of-Ownership.pdf';
+    const calls: string[] = [];
+    const result = await requestPilotAssessment({ key: 'fixture', agentId: 'agent_fixture' }, buildPilotInput(application), undefined,
+      async (url, options) => {
+        const { hostname, pathname } = new URL(String(url));
+        if (hostname === 'api.cloudinary.com' || hostname === 'res.cloudinary.com') return new Response(content);
+        assert.equal(hostname, 'api.openai.com');
+        calls.push(`${options?.method} ${pathname}`);
+        if (options?.method === 'DELETE') return new Response(null, { status: 204 });
+        if (pathname === '/v1/files') {
+          const file = (options?.body as FormData).get('file') as File;
+          assert.equal(file.name, expected);
+          assert.equal(await file.text(), content);
+          return Response.json({ id: 'file-fixture' });
+        }
+        assert.equal(pathname, '/v1/agents/sessions');
+        const body = JSON.parse(String(options?.body));
+        assert.deepEqual(body.environment.files, [{ type: 'file_id', file_id: 'file-fixture', path: `/workspace/${expected}` }]);
+        assert.match(body.input, /"declaredType":"proof-of-ownership"/);
+        assert.doesNotMatch(body.input, /original-scan\.pdf/);
+        const events = [
+          { type: 'agent.session.turn.output_text.done', session_id: 'sess_fixture',
+            text: JSON.stringify({ findings: 'metadata_complete', nextStep: 'review_for_assignment', summary: 'Ready for staff review.' }) },
+          { type: 'agent.session.turn.completed', session_id: 'sess_fixture', turn: {} }
+        ];
+        return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+          headers: { 'content-type': 'text/event-stream' }
+        });
+      }, buildOrderReviewDetails(application));
+    assert.equal(result.summary, 'Ready for staff review.');
+    assert.deepEqual(calls, ['POST /v1/files', 'POST /v1/agents/sessions', 'DELETE /v1/agents/sessions/sess_fixture', 'DELETE /v1/files/file-fixture']);
+  } finally {
+    for (const [name, value] of previous) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  }
 });
 
 test('the agent sees only allowed synthetic order metadata and the staff decision', async () => {
