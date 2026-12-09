@@ -1,7 +1,7 @@
 import { requireStaff } from '@/lib/staff';
 import { NextResponse } from 'next/server';
 import { db, failure, hash, randomToken, sameOrigin } from '@/lib/server';
-import { download, upload, type StoredFile } from '@/lib/files';
+import { upload, type StoredFile } from '@/lib/files';
 import { statuses, statusLabels, type UploadKind } from '@/lib/catalog';
 import { queue } from '@/lib/notifications';
 import { issuanceStatuses } from '@/lib/cancellation';
@@ -10,12 +10,15 @@ import { retailOrders } from '@/lib/admin-orders';
 import { releasedDocuments, type OrderDocument } from '@/lib/document-release';
 export async function GET(request: Request) {
   try {
-    await requireStaff('orders:read');
+    const staff = await requireStaff('orders:read');
     const reference = new URL(request.url).searchParams.get('reference');
     const orders = await (await db()).collection('orders').find({ ...retailOrders, ...(reference && { reference }) }, {
       projection: {
         accessTokenHash: 0,
-        consent: 0
+        consent: 0,
+        driveFiles: 0,
+        archivedFileKeys: 0,
+        ...(!staff.permissions.includes('documents:download') && { driveFolderId: 0 })
       }
     }).sort({
       createdAt: -1
@@ -23,11 +26,11 @@ export async function GET(request: Request) {
     return NextResponse.json(orders.map(o => ({
       ...o,
       uploads: ((o.uploads ?? []) as (StoredFile & { documentType?: UploadKind })[]).map(file => ({
-        ...download(file),
+        id: hash(file.publicId), name: file.name,
         documentType: file.documentType
       })),
       documents: ((o.documents ?? []) as OrderDocument[]).map(file => ({
-        ...download(file), id: file.id ?? hash(file.publicId), review: file.review, release: file.release, renewal: file.renewal
+        name: file.name, id: file.id ?? hash(file.publicId), review: file.review, release: file.release, renewal: file.renewal
       }))
     })), {
       headers: {

@@ -7,7 +7,9 @@ export async function GET() {
     const staff = await requireStaff();
     if (!staff.permissions.includes('enquiries') && !staff.permissions.includes('notifications')) throw new Error('Forbidden');
     const database = await db();
-    const [enquiries, notifications] = await Promise.all([staff.permissions.includes('enquiries') ? database.collection('enquiries').find(staff.role === 'operations' ? { kind: { $ne: 'fleet' } } : {}).sort({
+    const [enquiries, notifications] = await Promise.all([staff.permissions.includes('enquiries') ? database.collection('enquiries').find(staff.role === 'operations' ? { kind: { $ne: 'fleet' } } : {}, {
+      projection: { driveFiles: 0, archivedFileKeys: 0, ...(!staff.permissions.includes('documents:download') && { driveFolderId: 0 }) }
+    }).sort({
       createdAt: -1
     }).limit(200).toArray() : [], staff.permissions.includes('notifications') ? database.collection('notification_jobs').find({
       status: {

@@ -3991,6 +3991,7 @@ textarea{
 }
 .admin-order-dialog{
   margin:auto;
+  width:min(calc(100% - 32px),850px);
   overflow-wrap:anywhere
 }
 .admin-order-dialog::backdrop{
@@ -4000,6 +4001,141 @@ textarea{
   display:grid;
   gap:10px;
   margin:8px 0 16px
+}
+.admin-order-summary{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) minmax(180px,.55fr);
+  gap:14px 24px;
+  padding:16px;
+  margin:12px 0;
+  background:var(--bg);
+  border:1px solid var(--line);
+  border-radius:12px;
+  line-height:1.55
+}
+.admin-order-payment{
+  display:flex;
+  flex-wrap:wrap;
+  align-content:start;
+  align-items:center;
+  gap:6px 9px;
+  padding-inline-start:16px;
+  border-inline-start:1px solid var(--line);
+  color:var(--muted);
+  font-size:12px
+}
+.admin-order-payment strong{
+  flex-basis:100%;
+  color:var(--ink);
+  font-family:Manrope,sans-serif;
+  font-size:20px
+}
+.admin-document-row{
+  display:grid;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  align-items:center;
+  gap:9px 12px;
+  padding:9px 11px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--bg)
+}
+.admin-document-row>svg{color:var(--accent-ink)}
+.admin-document-row small{display:block;color:var(--muted)}
+.admin-document-link{
+  color:#16623a;
+  font-weight:750;
+  text-align:left;
+  text-decoration:underline;
+  text-underline-offset:3px;
+  overflow-wrap:anywhere
+}
+.admin-document-link:hover{color:#0a472a}
+.admin-preview-button{
+  color:#16623a;
+  border-color:#b0c8b6
+}
+.admin-document-output{margin-bottom:8px}
+.document-preview{
+  width:min(calc(100% - 24px),910px);
+  max-height:min(95dvh,920px);
+  padding:0;
+  margin:auto;
+  border-radius:16px;
+  background:var(--admin-surface)
+}
+.document-preview::backdrop{background:#161a17aa}
+.document-preview-header,.document-preview-tools,.document-preview-footer{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:9px 12px;
+  padding:13px clamp(12px,3vw,20px)
+}
+.document-preview-header>div{flex:1;min-width:0}
+.document-preview-header h2{font-size:19px;font-weight:800}
+.document-preview-header p{color:var(--muted);font-size:13px;overflow-wrap:anywhere}
+.document-preview-icon{
+  display:grid;
+  place-items:center;
+  width:38px;
+  height:38px;
+  border-radius:9px;
+  background:#e9f3eb;
+  color:#16623a
+}
+.document-preview-files{
+  display:flex;
+  gap:4px;
+  padding:0 clamp(12px,3vw,20px);
+  overflow-x:auto;
+  border-bottom:1px solid var(--line)
+}
+.document-preview-files button{
+  display:flex;
+  flex:0 0 auto;
+  align-items:center;
+  gap:7px;
+  max-width:min(75vw,310px);
+  padding:9px 10px;
+  border-bottom:3px solid transparent;
+  font-size:13px;
+  font-weight:700;
+  text-align:left;
+  overflow-wrap:anywhere
+}
+.document-preview-files button[aria-pressed=true]{background:#e9f3eb;border-color:#257044;color:#16623a}
+.document-preview-files button:focus-visible{outline-offset:-4px}
+.document-preview-tools{
+  justify-content:space-between;
+  padding-block:8px;
+  background:var(--bg);
+  border-bottom:1px solid var(--line)
+}
+.document-preview-controls{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:700}
+.document-preview-controls .admin-control{padding:4px 7px;min-height:34px}
+.document-preview-zoom{min-width:48px}
+.document-preview-stage{
+  min-height:200px;
+  max-height:55dvh;
+  padding:14px;
+  overflow:auto;
+  background:var(--surface-warm)
+}
+.document-preview-sheet{max-width:none;margin-inline:auto}
+.document-preview-sheet img{display:block;width:100%;max-width:100%;height:auto;min-width:0}
+.document-preview-error{padding:10px}
+.document-preview-error button{margin-top:8px}
+.document-preview-footer{
+  justify-content:flex-end;
+  background:#edf5eb;
+  color:#235638
+}
+.document-preview-footer p{display:flex;align-items:center;gap:8px;margin-inline-end:auto;font-size:13px}
+@media(max-width:600px){
+  .admin-order-summary{grid-template-columns:minmax(0,1fr)}
+  .admin-order-payment{padding:10px 0 0;border-inline-start:0;border-top:1px solid var(--line)}
+  .document-preview-footer p{flex-basis:100%}
 }
 .admin-documents a{
   display:flex;

@@ -3,6 +3,7 @@
 import BrandLogo from '@/components/brand-logo';
 import AdminDateFilter from '@/components/admin-date-filter';
 import AdminAgent from '@/components/admin-agent';
+import AdminDocumentPreview, { type PreviewDocument } from '@/components/admin-document-preview';
 import AdminSkeleton from '@/components/admin-skeleton';
 import CorporateRegister from '@/components/corporate-register';
 import CorporateAccountsAdmin from '@/components/corporate-accounts-admin';
@@ -25,7 +26,7 @@ type Row = {
   paymentVerified: boolean; documentsCreated: boolean;
 };
 type StaffDocument = {
-  id: string; name: string; url: string; review?: { id: string; state: 'approved' | 'rejected'; note: string };
+  id: string; name: string; review?: { id: string; state: 'approved' | 'rejected'; note: string };
   release?: { email: string };
   renewal?: { documentType: string; state: RenewalState; expiryDate: string | null };
 };
@@ -33,7 +34,7 @@ type Order = Row & Archive & {
   vehicleUse?: VehicleUse;
   address: string; paidAt?: string; paystackTransactionId?: string; documentsCreatedAt?: string;
   insurance?: { kind: string }; documents: StaffDocument[];
-  uploads: { name: string; url: string; documentType?: UploadKind }[];
+  uploads: { id: string; name: string; documentType?: UploadKind }[];
   refund?: { status: string; reference: string; amountKobo: number };
   aiReview?: {
     state: 'queued' | 'running' | 'awaiting_review' | 'followup_queued' | 'reviewed' | 'failed' | 'stale';
@@ -191,12 +192,17 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
   const dialog = useRef<HTMLDialogElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   const can = (permission: StaffSession['permissions'][number]) => session.permissions.includes(permission);
   const paid = Boolean(order.paidAt && order.paystackTransactionId);
   const held = order.status === 'cancelled' || refundPausesFulfillment(order.refund, order.total);
   const documentTypes = [...(order.services ?? []), ...(order.insurance ? ['insurance'] : [])];
   const aiReview = can('agent:sandbox') && order.aiReview;
+  const previewFiles: PreviewDocument[] = [
+    ...order.uploads.map(({ id, name }) => ({ id, name, kind: 'upload' as const })),
+    ...order.documents.map(({ id, name }) => ({ id, name, kind: 'output' as const }))
+  ];
   async function update(path: string, options: RequestInit) {
     setBusy(true);
     setError('');
@@ -213,9 +219,18 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
 
   return <dialog ref={dialog} className="modal admin-order-dialog" aria-labelledby="order-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-top"><h2 id="order-title">{order.reference}</h2><button type="button" disabled={busy} onClick={onClose} aria-label="Close order">×</button></div>
-    <p className="modal-description">{order.name} · {order.email} · {order.phone}<br />{order.make} · {order.plate}<br />{order.delivery === 'delivery' ? order.address : order.insurance && !order.services?.length ? 'Digital insurance' : 'Collection'}</p>
-    {order.vehicleUse && <p className="admin-source">Vehicle use · {order.vehicleUse}</p>}
-    <p>{orderStatus(order.status, paid)} · {paid ? 'Verified payment' : 'Payment unverified'} · {money(order.total, true)}</p>
+    <div className="admin-order-summary">
+      <div>
+        <p>{order.name} · {order.email} · {order.phone}</p>
+        <p>{order.make} · {order.plate}{order.vehicleUse && ` · ${order.vehicleUse}`}</p>
+        <p>{order.delivery === 'delivery' ? order.address : order.insurance && !order.services?.length ? 'Digital insurance' : 'Collection'}</p>
+      </div>
+      <div className="admin-order-payment">
+        <span className="admin-status" data-tone={orderStatusTone(order.status, paid)}>{orderStatus(order.status, paid)}</span>
+        <span>{paid ? 'Verified payment' : 'Payment unverified'}</span>
+        <strong>{money(order.total, true)}</strong>
+      </div>
+    </div>
     <ArchiveStatus record={order} />
     {error && <p className="form-error" role="alert">{error}</p>}
     {aiReview && <section className="admin-file">
@@ -246,11 +261,21 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
     </section>}
     <h3>Supporting uploads</h3>
     {order.uploads.length
-      ? <ul className="admin-documents">{order.uploads.map((file, index) => <li key={index}><a href={file.url} target="_blank" rel="noreferrer"><FileText size={15} />{file.name}{file.documentType && ' · ' + uploadKindLabels[file.documentType]}</a></li>)}</ul>
+      ? <ul className="admin-documents">{order.uploads.map((file, index) => <li key={file.id} className="admin-document-row">
+        <FileText size={19} aria-hidden="true" />
+        <div><button type="button" className="admin-document-link" onClick={() => setPreviewIndex(index)}>{file.name}</button>
+          {file.documentType && <small>{uploadKindLabels[file.documentType]}</small>}
+        </div>
+        <button type="button" className="admin-control admin-preview-button" aria-label={`Preview ${file.name}`} onClick={() => setPreviewIndex(index)}><Eye size={16} aria-hidden="true" />Preview</button>
+      </li>)}</ul>
       : <EmptyState compact icon={FolderOpen} title="No files attached" />}
     <h3>Output documents</h3>
-    {order.documents.map(file => <section key={file.id} className="admin-file">
-      <a className="text-link" href={file.url} target="_blank" rel="noreferrer">{file.name} <ArrowUpRight size={14} /></a>
+    {order.documents.map((file, index) => <section key={file.id} className="admin-file">
+      <div className="admin-document-row admin-document-output">
+        <FileText size={19} aria-hidden="true" />
+        <div><button type="button" className="admin-document-link" onClick={() => setPreviewIndex(order.uploads.length + index)}>{file.name}</button></div>
+        <button type="button" className="admin-control admin-preview-button" aria-label={`Preview ${file.name}`} onClick={() => setPreviewIndex(order.uploads.length + index)}><Eye size={16} aria-hidden="true" />Preview</button>
+      </div>
       <p>{file.release ? 'Released to verified recipient' : file.review?.state === 'approved' ? 'Approved · awaiting release' : file.review?.state === 'rejected' ? 'Rejected · correction needed' : 'Awaiting QA'}</p>
       {file.release && <p className="admin-source">{file.renewal?.state === 'superseded' ? 'Superseded version' :
         file.renewal?.state === 'no-expiry' ? 'No expiry applies' : file.renewal?.expiryDate ? 'Verified expiry · ' + file.renewal.expiryDate : 'Expiry unverified'}</p>}
@@ -321,6 +346,8 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
           <button className="button button-small" disabled={busy}>Submit refund to Paystack</button>
         </form>}
     </section>}
+    {previewIndex !== null && previewFiles[previewIndex] && <AdminDocumentPreview reference={order.reference} files={previewFiles} initialFile={previewIndex}
+      canDownload={can('documents:download')} onClose={() => setPreviewIndex(null)} />}
   </dialog>;
 }
 

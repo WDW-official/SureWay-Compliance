@@ -77,13 +77,13 @@ export function resolveUpload(token: string): StoredFile {
     bytes: Number(data.bytes)
   };
 }
-export function download(file: StoredFile) {
+export function download(file: StoredFile, expiresInSeconds = 86400) {
   return {
     name: file.name,
     url: cloud().utils.private_download_url(file.publicId, '', {
       type: 'authenticated',
       resource_type: 'raw',
-      expires_at: Math.floor(Date.now() / 1000) + 86400,
+      expires_at: Math.floor(Date.now() / 1000) + expiresInSeconds,
       attachment: true
     })
   };

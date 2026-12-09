@@ -2,6 +2,10 @@ import type { NextConfig } from 'next';
 const config: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
+  serverExternalPackages: ['@napi-rs/canvas', 'pdfjs-dist'],
+  outputFileTracingIncludes: {
+    '/api/admin/orders/document-file': ['node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs', 'node_modules/pdfjs-dist/{cmaps,standard_fonts,wasm,iccs}/**/*']
+  },
   async headers() {
     return [{
       source: '/(.*)',

@@ -12,9 +12,9 @@ export const staffRoleLabels: Record<StaffRole, string> = {
   technical: 'Technical admin'
 };
 
-type Permission = 'dashboard' | 'orders:read' | 'orders:write' | 'documents:review' | 'documents:release' | 'enquiries' | 'notifications' | 'refunds' | 'staff' | 'agent:sandbox';
+type Permission = 'dashboard' | 'orders:read' | 'orders:write' | 'documents:review' | 'documents:release' | 'documents:download' | 'enquiries' | 'notifications' | 'refunds' | 'staff' | 'agent:sandbox';
 const grants: Record<StaffRole, readonly Permission[]> = {
-  'super-admin': ['dashboard', 'orders:read', 'orders:write', 'documents:review', 'documents:release', 'enquiries', 'notifications', 'refunds', 'staff', 'agent:sandbox'],
+  'super-admin': ['dashboard', 'orders:read', 'orders:write', 'documents:review', 'documents:release', 'documents:download', 'enquiries', 'notifications', 'refunds', 'staff', 'agent:sandbox'],
   management: ['dashboard', 'orders:read', 'documents:release', 'enquiries'],
   operations: ['dashboard', 'orders:read', 'orders:write', 'enquiries'],
   finance: ['dashboard', 'orders:read', 'refunds'],
