@@ -71,6 +71,8 @@ export const services = [{
 }] as const;
 export const vehicleTypes = ['Car', 'SUV', 'Pickup', 'Truck / van', 'Bus', 'Other / not sure'] as const;
 export type VehicleType = typeof vehicleTypes[number];
+export const vehicleUses = ['Private', 'Commercial'] as const;
+export type VehicleUse = typeof vehicleUses[number];
 export type Delivery = 'delivery' | 'collection';
 export type Insurance = { kind: 'third-party' } | { kind: 'comprehensive'; vehicleValue: number };
 export const LAGOS_DELIVERY_FEE = 5000;

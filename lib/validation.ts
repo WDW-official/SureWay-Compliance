@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requiredPermitUploads, requestKinds, services, servicesForVehicle, uploadKinds, validVehicleValue, vehicleTypes } from './catalog';
+import { requiredPermitUploads, requestKinds, services, servicesForVehicle, uploadKinds, validVehicleValue, vehicleTypes, vehicleUses } from './catalog';
 const phone = z.string().trim().regex(/^\+?[\d\s()-]{10,20}$/, 'Enter a valid phone number').refine(value => { const digits = value.replace(/\D/g, ''); return digits.length >= 10 && digits.length <= 15; }, 'Enter a valid phone number');
 const contact = {
   name: z.string().trim().min(2).max(100),
@@ -10,6 +10,7 @@ export const orderSchema = z.object({
   ...contact,
   services: z.array(z.enum(services.map(s => s.id))).max(services.length),
   vehicleType: z.enum(vehicleTypes),
+  vehicleUse: z.enum(vehicleUses).optional(),
   insurance: z.discriminatedUnion('kind', [
     z.object({ kind: z.literal('third-party') }),
     z.object({

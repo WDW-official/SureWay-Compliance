@@ -15,10 +15,10 @@ import BrandLogo, { ModalLogo } from '@/components/brand-logo';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, FileText, ShieldCheck, CarFront, Truck, UserRound, UsersRound, ShoppingCart, Menu, X, Plus, Minus, MapPin, Mail, MessageCircle, Headset, PhoneCall, Gauge, LockKeyhole, UploadCloud, Search, CircleHelp, Building2, Sparkles, Package, PackageCheck, LoaderCircle, CheckCircle2, Download } from 'lucide-react';
 import {
-  services, vehicleTypes, servicesForVehicle, calculatePricing, money, statusLabels,
+  services, vehicleTypes, vehicleUses, servicesForVehicle, calculatePricing, money, statusLabels,
   LAGOS_DELIVERY_FEE, THIRD_PARTY_PREMIUM, COMPREHENSIVE_PERCENT, insuranceLabels,
   requiredPermitUploads, uploadKinds, uploadKindLabels, validVehicleValue,
-  type Delivery, type VehicleType, type Insurance, type RequestKinds, type UploadKind
+  type Delivery, type VehicleType, type VehicleUse, type Insurance, type RequestKinds, type UploadKind
 } from '@/lib/catalog';
 type Panel = 'checkout' | 'fleet' | 'registration' | 'support' | 'track' | null;
 type CheckoutFile = { file: File; documentType: UploadKind };
@@ -70,6 +70,7 @@ const supportPhone = '+2348078672176';
 export default function Platform({ serviceDocumentLinks }: { serviceDocumentLinks: ReactNode }) {
   const [selected, setSelected] = useState<string[]>([]),
     [vehicle, setVehicle] = useState<VehicleType>('Car'),
+    [vehicleUse, setVehicleUse] = useState<VehicleUse>('Private'),
     [category, setCategory] = useState('All services'),
     [delivery, setDelivery] = useState<Delivery>('delivery');
   const [menu, setMenu] = useState(false),
@@ -131,6 +132,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
         const available = servicesForVehicle(savedVehicle);
         setSelected(saved.selected.filter((id: string) => available.some(s => s.id === id)));
         setVehicle(savedVehicle);
+        if (vehicleUses.includes(saved.vehicleUse)) setVehicleUse(saved.vehicleUse);
         if (savedVehicle !== 'Other / not sure') {
           if (saved.insuranceKind === 'third-party' || saved.insuranceKind === 'comprehensive') setInsuranceKind(saved.insuranceKind);
           if (typeof saved.vehicleValue === 'string') setVehicleValue(saved.vehicleValue);
@@ -144,12 +146,13 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
       localStorage.setItem('sureway-cart', JSON.stringify({
         selected,
         vehicle,
+        vehicleUse,
         delivery,
         insuranceKind,
         vehicleValue
       }));
     } catch {}
-  }, [selected, vehicle, delivery, insuranceKind, vehicleValue]);
+  }, [selected, vehicle, vehicleUse, delivery, insuranceKind, vehicleValue]);
   const overlayOpen = Boolean(panel || menu);
   useEffect(() => {
     if (!overlayOpen) return;
@@ -297,6 +300,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
           email: customer.email,
           name: customer.name,
           vehicleType: vehicle,
+          vehicleUse,
           make: customer.make,
           plate: customer.plate,
           services: selected,
@@ -331,6 +335,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
         ...customer,
         services: selected,
         vehicleType: vehicle,
+        vehicleUse,
         delivery: hasDocuments ? delivery : 'collection',
         requests: permitRequests,
         insurance,
@@ -539,6 +544,20 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   </ul>
  </div>
  <section className="container services-section" id="services"><div className="section-heading"><div><div className="eyebrow">01 / FOR INDIVIDUALS</div><h2>Vehicle documents<br className="mobile-break" /> we provide.</h2><p>Choose your vehicle, select your documents, and see exactly what you’ll pay.</p></div><span className="section-note"><span className="status-dot" /> Clear fees. No guesswork.</span></div>
+ <fieldset className="vehicle-use" aria-labelledby="vehicle-use-label">
+  <legend id="vehicle-use-label">Vehicle use</legend>
+  <div className="vehicle-use-options">
+   {vehicleUses.map(use => {
+     const Icon = use === 'Private' ? CarFront : Truck;
+     return <label key={use} className="vehicle-use-option">
+      <input type="radio" name="vehicle-use" value={use} checked={vehicleUse === use} onChange={() => setVehicleUse(use)} />
+      <span className="vehicle-use-icon"><Icon size={21} aria-hidden="true" /></span>
+      <span><strong>{use}</strong><small>{use === 'Private' ? 'Personal or household use' : 'Business use or paid transport'}</small></span>
+      <span className="vehicle-use-check" aria-hidden="true"><Check size={13} /></span>
+     </label>;
+   })}
+  </div>
+ </fieldset>
  <div className="vehicle-select">
   <span>Your vehicle type</span>
   <div role="group" aria-label="Vehicle type">
@@ -633,7 +652,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  </div>
  <aside className="order-summary" aria-label="Your order">
   <div className="order-title"><h3>Your order</h3><span>{totals.items.length + (insuranceKind ? 1 : 0)} selected</span></div>
-  {vehicle !== 'Other / not sure' && <p className="order-vehicle">Vehicle category <strong>{vehicle}</strong></p>}
+  {vehicle !== 'Other / not sure' && <p className="order-vehicle">Vehicle <strong>{vehicleUse} · {vehicle}</strong></p>}
   {hasDocuments || insuranceKind ? (
    <div className="order-items">
     {totals.items.map(item => <div className="order-item" key={item.id}>
@@ -731,7 +750,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
    <label>Phone / WhatsApp number<input required type="tel" autoComplete="tel" pattern="[+0-9 ]{10,20}" value={customer.phone} onChange={event => field('phone', event.target.value)} placeholder="+234 800 000 0000" /></label>
    <label>Receive soft copies via<select value={customer.channel} onChange={event => field('channel', event.target.value)}><option value="both">Email &amp; WhatsApp</option><option value="email">Email only</option><option value="whatsapp">WhatsApp only</option></select></label>
   </div>
-  <div className="form-section-label">Your vehicle · {vehicle}</div>
+  <div className="form-section-label">Your vehicle · {vehicleUse} · {vehicle}</div>
   <div className="form-grid">
    <label>Vehicle make &amp; model<input required minLength={2} maxLength={100} value={customer.make} onChange={event => field('make', event.target.value)} placeholder="e.g. Toyota Corolla 2020" /></label>
    <label>Registration / plate number<input required minLength={3} maxLength={30} value={customer.plate} onChange={event => field('plate', event.target.value.toUpperCase())} placeholder="e.g. AAA 123 AB" /></label>
@@ -800,7 +819,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  </div>}
  {step === 3 && <div>
   <div className="review-contact"><span><b>{customer.name}</b><small>{customer.email} · {customer.phone}</small></span><button className="text-link" onClick={() => setStep(1)}>Edit</button></div>
-  <div className="review-vehicle"><CarFront size={20} /><span>{customer.make} <b>{customer.plate}</b></span><small>{vehicle}</small></div>
+  <div className="review-vehicle"><CarFront size={20} /><span>{customer.make} <b>{customer.plate}</b></span><small>{vehicleUse} · {vehicle}</small></div>
   <div className="review-items">{totals.items.map(item => <div key={item.id}>
    <span>{item.name}{(item.id === 'cmr' || item.id === 'tint') && ` · ${requests[item.id] === 'new' ? 'New' : 'Renewal'}`}<small>{money(item.fee)} document fee · {money(item.charge)} service charge</small></span>
    <b>{money(item.fee + item.charge)}</b>

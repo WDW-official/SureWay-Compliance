@@ -12,7 +12,7 @@ import {
   Building2, Eye, EyeOff, FileClock, FileText, FolderOpen, LayoutDashboard, LogOut, Menu, MessageSquareText, PackageCheck, Receipt,
   RefreshCw, Search, ShieldAlert, ShieldCheck, UsersRound, Wallet, type LucideIcon
 } from 'lucide-react';
-import { money, services, statusLabels, statuses, uploadKindLabels, type UploadKind } from '@/lib/catalog';
+import { money, services, statusLabels, statuses, uploadKindLabels, type UploadKind, type VehicleUse } from '@/lib/catalog';
 import { refundLabels, refundPausesFulfillment } from '@/lib/refunds';
 import { orderViews, type OrderView } from '@/lib/admin-orders';
 import { renewalBands, renewalStatus, type RenewalBand, type RenewalState } from '@/lib/renewals';
@@ -30,6 +30,7 @@ type StaffDocument = {
   renewal?: { documentType: string; state: RenewalState; expiryDate: string | null };
 };
 type Order = Row & Archive & {
+  vehicleUse?: VehicleUse;
   address: string; paidAt?: string; paystackTransactionId?: string; documentsCreatedAt?: string;
   insurance?: { kind: string }; documents: StaffDocument[];
   uploads: { name: string; url: string; documentType?: UploadKind }[];
@@ -213,6 +214,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
   return <dialog ref={dialog} className="modal admin-order-dialog" aria-labelledby="order-title" onCancel={event => { event.preventDefault(); if (!busy) onClose(); }}>
     <div className="modal-top"><h2 id="order-title">{order.reference}</h2><button type="button" disabled={busy} onClick={onClose} aria-label="Close order">×</button></div>
     <p className="modal-description">{order.name} · {order.email} · {order.phone}<br />{order.make} · {order.plate}<br />{order.delivery === 'delivery' ? order.address : order.insurance && !order.services?.length ? 'Digital insurance' : 'Collection'}</p>
+    {order.vehicleUse && <p className="admin-source">Vehicle use · {order.vehicleUse}</p>}
     <p>{orderStatus(order.status, paid)} · {paid ? 'Verified payment' : 'Payment unverified'} · {money(order.total, true)}</p>
     <ArchiveStatus record={order} />
     {error && <p className="form-error" role="alert">{error}</p>}

@@ -34,7 +34,7 @@ export async function processSubmissions() {
       const drive = await connectDrive();
       const folder = await drive.save(process.env.GOOGLE_DRIVE_FOLDER_ID!, key, `${reference} - ${record.name}`);
       // Export only customer submission fields; access tokens and internal job data stay in MongoDB.
-      const fields = ['name', 'email', 'phone', 'reference', 'kind', 'company', 'fleetSize', 'message', 'documents', 'services', 'vehicleType', 'make', 'plate', 'delivery', 'address', 'channel', 'pricing', 'total', 'createdAt', 'consent'];
+      const fields = ['name', 'email', 'phone', 'reference', 'kind', 'company', 'fleetSize', 'message', 'documents', 'services', 'vehicleType', 'vehicleUse', 'make', 'plate', 'delivery', 'address', 'channel', 'pricing', 'total', 'createdAt', 'consent'];
       const details = Object.fromEntries(fields.filter(f => record[f] !== undefined && (f !== 'documents' || collection === 'enquiries')).map(f => [f, record[f]]));
       const detailsId = await drive.save(folder, `${key}-details`, 'submission.json', Buffer.from(JSON.stringify(details, null, 2)), 'application/json');
       const driveFiles: Record<string, { id: string; name: string }> = { ...record.driveFiles };
