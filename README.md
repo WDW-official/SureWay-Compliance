@@ -20,7 +20,8 @@ Without the required configuration, the customer website runs in **clearly label
 
 ## Customer experience
 
-- Choose a vehicle type and select from vehicle licence, roadworthiness, proof of ownership, Hackney permit, tint permit and Central Motor Registry.
+- Choose a vehicle type and select from vehicle licence, roadworthiness, proof of ownership, Hackney permit, tint permit, speed limiter and Central Motor Registry.
+- Tint permit, CMR and speed limiter renewals require a vehicle licence. One upload covers all renewals for the same vehicle. New CMR and tint applications require proof of ownership.
 - Filter by category and search on mobile.
 - See document fees, service charges, 7.5% VAT on service charges and delivery separately.
 - Choose Lagos delivery for ₦5,000 or free collection.
@@ -76,7 +77,7 @@ The worker processes one submission per invocation, alternating priority between
 7. Configure Meta WhatsApp Cloud API and an approved **utility template** with two body text parameters: notification subject, and notification body/document links. The recipient must be able to receive that approved template. International phone format is recommended; a leading Nigerian `0` is converted to `234` for sending. The customer's chosen channel controls delivery of completed documents. Submission receipts go to both email and WhatsApp; transactional payment confirmation is emailed.
 8. Schedule an authenticated POST to `/api/jobs/notifications` every minute using `Authorization: Bearer YOUR_CRON_SECRET`. The durable MongoDB queue retries pending jobs up to ten attempts; failed provider configuration is shown in the staff workspace. Delivery uses a lease to avoid simultaneous processing. Provider timeouts can still lead to duplicate WhatsApp messages; Resend requests use idempotency keys.
 9. Configure Google Drive using the setup above.
-10. **Confirm pricing before launch.** `lib/catalog.ts` uses the supplied vehicle-specific rates, ₦5,000 Lagos delivery, and two insurance options. Pickup uses the bus, truck and van rates for its available services. Heavy Duty Permit is available for buses, trucks and vans. VAT is calculated on document service charges, and insurance-only orders have no delivery fee. Confirm these assumptions, permit eligibility, and the insurance fulfillment process before configuring the production Paystack key. Registration and unlisted vehicle types use the enquiry flow for quotes.
+10. **Confirm pricing before launch.** `lib/catalog.ts` uses the supplied vehicle-specific rates, ₦5,000 Lagos delivery, and two insurance options. Pickup uses the bus, truck and van rates for its available services. Heavy Duty Permit is available for buses, trucks and vans. Trucks are commercial only. Third-party insurance costs ₦15,000 for private vehicles and ₦20,000 for commercial vehicles. Comprehensive cover costs 5% of vehicle value. Both options incur a ₦3,500 service charge. VAT is calculated on document and insurance service charges, and insurance-only orders have no delivery fee. Confirm these assumptions, permit eligibility, and the insurance fulfillment process before configuring the production Paystack key. Registration and unlisted vehicle types use the enquiry flow for quotes.
 
 ### Optional WhatsApp webhook
 
@@ -145,7 +146,7 @@ Upload a plain `.xlsx` workbook of up to 512 KB and 1,000 vehicles. On the first
 | --- | --- | --- | --- |
 | FLEET-001 | ABC 123 XY | Car | 2027-01-31 |
 
-Use a stable text ID for each vehicle. The supported vehicle types are `Car`, `SUV`, `Pickup`, `Truck / van`, and `Bus`. Use an Excel date or `YYYY-MM-DD` for the expiry. Leave it blank when unknown. Reimporting an ID updates that vehicle. Omitting a vehicle leaves its existing record in place.
+Use a stable text ID for each vehicle. The supported vehicle types are `Car`, `SUV`, `Pickup`, `Truck`, and `Bus/Van`. Use an Excel date or `YYYY-MM-DD` for the expiry. Leave it blank when unknown. Reimporting an ID updates that vehicle. Omitting a vehicle leaves its existing record in place.
 
 Company representatives can quote up to 200 vehicles with a licence due within 30 days or already expired. They submit the quote to SureWay. A Super Admin records an approved credit reference before the backend creates one queued work item per vehicle. Staff can start each item individually. Both views use the same work record and show the current status after refresh.
 

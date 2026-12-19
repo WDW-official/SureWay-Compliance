@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { requiredPermitUploads, requestKinds, services, servicesForVehicle, uploadKinds, uploadServiceIds, validVehicleValue, vehicleTypes, vehicleUses } from './catalog';
+import { canOrderOnline, missingPermitUpload, requiredPermitUploads, requestKinds, services, servicesForVehicle, uploadKinds, uploadServiceIds, validVehicleValue, vehicleTypes, vehicleUses } from './catalog';
 const phone = z.string().trim().regex(/^\+?[\d\s()-]{10,20}$/, 'Enter a valid phone number').refine(value => { const digits = value.replace(/\D/g, ''); return digits.length >= 10 && digits.length <= 15; }, 'Enter a valid phone number');
 const contact = {
   name: z.string().trim().min(2).max(100),
@@ -18,7 +18,7 @@ export const orderSchema = z.object({
       vehicleValue: z.number().refine(validVehicleValue, 'Enter a valid vehicle value for comprehensive insurance.')
     })
   ]).optional(),
-  requests: z.object({ cmr: z.enum(requestKinds).optional(), tint: z.enum(requestKinds).optional() }).default({}),
+  requests: z.object({ cmr: z.enum(requestKinds).optional(), tint: z.enum(requestKinds).optional(), 'speed-limiter': z.enum(requestKinds).optional() }).default({}),
   make: z.string().trim().min(2).max(100),
   plate: z.string().trim().min(3).max(30),
   delivery: z.enum(['delivery', 'collection']),
@@ -36,9 +36,9 @@ export const orderSchema = z.object({
 }).superRefine((order, context) => {
   const issue = (field: string, message: string) => context.addIssue({ code: 'custom', path: [field], message });
   if (!order.services.length && !order.insurance) issue('services', 'Select at least one document or an insurance option.');
-  if (order.vehicleType === 'Other / not sure') issue('vehicleType', 'Choose a vehicle category to order online.');
+  if (!canOrderOnline(order.vehicleType, order.vehicleUse)) issue('vehicleType', 'Choose a vehicle category available for this use.');
   else {
-    const available = servicesForVehicle(order.vehicleType);
+    const available = servicesForVehicle(order.vehicleType, order.vehicleUse);
     if (order.services.some(id => !available.some(service => service.id === id))) {
       issue('services', 'Choose documents available for this vehicle category.');
     }
@@ -52,12 +52,12 @@ export const orderSchema = z.object({
     issue('uploads', 'Attach supporting documents to a service in this order.');
   }
   if (permits.some(id => !order.requests[id])) {
-    issue('requests', 'Select new or renewal for every CMR or Tint Permit request.');
+    issue('requests', 'Select new or renewal for each application.');
   } else if (permits.length) {
-    if (!order.uploads.some(file => kinds.includes(file.documentType))) {
-      issue('uploads', kinds.length === 1 ? 'Upload Proof of Ownership for this vehicle.' :
-        'Upload either Proof of Ownership or a Vehicle Licence.');
-    } else if (!order.documentsBelongToVehicle) {
+    const missing = missingPermitUpload(kinds, order.uploads);
+    if (missing) {
+      issue('uploads', missing);
+    } else if (kinds.length && !order.documentsBelongToVehicle) {
       issue('documentsBelongToVehicle', 'Confirm the uploaded documents belong to this vehicle.');
     }
   }

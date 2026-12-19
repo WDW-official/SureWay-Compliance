@@ -1,5 +1,8 @@
 'use client';
 
+import { ValidatedInput } from '@/components/validated-field';
+import Dropdown from '@/components/dropdown';
+
 import { useEffect, useState, type FormEvent } from 'react';
 import { batchSize, fleetHeaders } from '@/lib/corporate-pilot';
 import { vehicleTypes } from '@/lib/catalog';
@@ -68,10 +71,10 @@ export default function CorporatePortal() {
     <p>{register ? 'Register your company for review by SureWay.' : 'Sign in to manage your company fleet and bulk renewals.'}</p>
     {message}
     <form className="stacked-form" onSubmit={signIn} key={String(register)}>
-      {register && <><label>Company name<input name="name" required minLength={2} maxLength={120} autoComplete="organization" /></label>
-        <label>Authorised representative<input name="representativeName" required minLength={2} maxLength={100} autoComplete="name" /></label></>}
-      <label>Email<input type="email" name="email" required maxLength={200} autoComplete="username" /></label>
-      <label>Password<input type="password" name="password" required minLength={register ? 12 : 1} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} /></label>
+      {register && <><label>Company name<ValidatedInput name="name" required minLength={2} maxLength={120} autoComplete="organization" /></label>
+        <label>Authorised representative<ValidatedInput name="representativeName" required minLength={2} maxLength={100} autoComplete="name" /></label></>}
+      <label>Email<ValidatedInput type="email" name="email" required maxLength={200} autoComplete="username" /></label>
+      <label>Password<ValidatedInput type="password" name="password" required minLength={register ? 12 : 1} maxLength={128} autoComplete={register ? 'new-password' : 'current-password'} /></label>
       <button className="button" disabled={busy}>{register ? 'Register company' : 'Sign in'}</button>
       <button className="admin-control" type="button" disabled={busy} onClick={() => { setRegister(!register); setError(''); }}>{register ? 'Back to sign in' : 'Register a company'}</button>
     </form>
@@ -114,7 +117,7 @@ export default function CorporatePortal() {
           <p>Use these four headers on the first sheet in this order. {fleetHeaders.join(' · ')}</p>
           <p>Use {vehicleTypes.filter(type => type !== 'Other / not sure').join(', ')} for vehicle type. Use an Excel date or YYYY-MM-DD for the expiry, or leave it blank if unknown.</p>
           <form className="stacked-form" onSubmit={importFleet}>
-            <label>Excel workbook<input type="file" name="fleet" accept=".xlsx" required /></label>
+            <label>Excel workbook<ValidatedInput type="file" name="fleet" accept=".xlsx" required /></label>
             <button className="admin-control" disabled={busy}>Import workbook</button>
           </form>
         </section>
@@ -122,9 +125,9 @@ export default function CorporatePortal() {
           <h2>Vehicles and expiries</h2>
           <div className="stacked-form">
             <label>Search by vehicle ID or plate<input value={query} onChange={event => setQuery(event.target.value)} /></label>
-            <label>Expiry status<select value={filter} onChange={event => setFilter(event.target.value as FleetStatus | 'all')}>
+            <label>Expiry status<Dropdown value={filter} onValueChange={choice => setFilter(choice as FleetStatus | 'all')}>
               <option value="all">All</option>{Object.entries(expiryLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select></label>
+            </Dropdown></label>
           </div>
           {visible.length ? <div className="admin-table" tabIndex={0}><table aria-label="Fleet vehicles">
             <thead><tr><th>Quote</th><th>Vehicle</th><th>Plate</th><th>Licence expiry</th><th>Status</th></tr></thead>

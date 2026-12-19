@@ -34,7 +34,7 @@ body{
   font-size:14px;
   -webkit-font-smoothing:antialiased
 }
-button,a,input,select,textarea{
+button,a,input,.sw-dropdown,textarea{
   -webkit-tap-highlight-color:transparent
 }
 button,a{
@@ -62,7 +62,7 @@ button:focus-visible,a:focus-visible{
   outline:3px solid var(--focus);
   outline-offset:5px
 }
-input,textarea,select{
+input,textarea,.sw-dropdown{
   font:inherit
 }
 h1,h2,h3,p{
@@ -1663,7 +1663,7 @@ footer{
 .checkout-details label{
   font-size:13px
 }
-.checkout-details input,.checkout-details select,.checkout-details textarea{
+.checkout-details input,.checkout-details .sw-dropdown,.checkout-details textarea{
   font-size:16px;
   min-height:44px
 }
@@ -1729,7 +1729,7 @@ form label,.full-label,.stacked-form label{
   gap:7px;
   color:var(--ink)
 }
-input:not([type=checkbox],[type=file],[type=search]),textarea,select{
+input:not([type=checkbox],[type=file],[type=search]),textarea,.sw-dropdown{
   width:100%;
   background:white;
   border:1px solid var(--line);
@@ -1745,7 +1745,7 @@ input:not([type=checkbox],[type=file],[type=search]),textarea,select{
 input::placeholder,textarea::placeholder{
   color:var(--muted)
 }
-input:focus,select:focus,textarea:focus{
+input:focus,.sw-dropdown:focus-visible,textarea:focus{
   border-color:var(--focus);
   box-shadow:0 0 0 3px #a9700026
 }
@@ -3463,7 +3463,7 @@ textarea{
   font-size:12px;
   font-weight:700
 }
-.admin-filters :is(input,select){
+.admin-filters :is(input,.sw-dropdown){
   min-width:0;
   min-height:39px;
   padding:7px 10px;
@@ -3795,7 +3795,7 @@ textarea{
 .admin-leads .lead-message{
   white-space:pre-wrap
 }
-.admin-leads select{
+.admin-leads .sw-dropdown{
   margin-top:10px
 }
 .admin-error{
@@ -3919,7 +3919,7 @@ textarea{
   font-size:13px;
   font-weight:700
 }
-.agent-form :is(select,textarea){
+.agent-form :is(.sw-dropdown,textarea){
   font-size:14px;
   background:#fff;
   border-color:var(--admin-outline)
@@ -4282,7 +4282,7 @@ textarea{
   .admin-filter-bar:has(>.admin-date-filter)>label:not(.admin-date-filter){
     grid-column:1/-1
   }
-  .admin-filter-bar :is(input,select){
+  .admin-filter-bar :is(input,.sw-dropdown){
     width:100%;
     max-width:100%
   }
@@ -4298,7 +4298,7 @@ textarea{
     text-align:start;
     white-space:nowrap
   }
-  .admin-filter-bar select{
+  .admin-filter-bar .sw-dropdown{
     overflow:hidden;
     text-overflow:ellipsis
   }
@@ -4325,7 +4325,7 @@ textarea{
 }
 @media(max-width:760px),(pointer:coarse){
   /* Keep iOS Safari from zooming when an admin field receives focus. */
-  .admin-app :is(input,select,textarea){font-size:16px}
+  .admin-app :is(input,.sw-dropdown,textarea){font-size:16px}
   body:has(.admin-login){
     display:flex;
     flex-direction:column;
@@ -4340,4 +4340,109 @@ textarea{
     margin:0 auto max(10px,env(safe-area-inset-bottom));
     width:min(calc(100% - 20px),680px)
   }
+}
+
+/* Shared select trigger and portalled options */
+.sw-dropdown{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  text-align:left;
+  line-height:1.4;
+  position:relative
+}
+.sw-dropdown-value{
+  min-width:0;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap
+}
+.sw-dropdown-icon{
+  display:flex;
+  flex:none;
+  color:var(--muted);
+  transition:transform .16s ease
+}
+.sw-dropdown:not(:disabled):hover{
+  border-color:var(--line-strong)
+}
+.sw-dropdown[data-popup-open],.sw-dropdown:focus-visible{
+  outline:none;
+  border-color:var(--focus);
+  box-shadow:0 0 0 3px #a9700026
+}
+.sw-dropdown[data-popup-open] .sw-dropdown-icon{
+  transform:rotate(180deg);
+  color:var(--accent-ink)
+}
+.sw-dropdown-position{
+  z-index:250;
+  width:var(--anchor-width);
+  max-width:var(--available-width);
+  min-width:min(170px,var(--available-width))
+}
+.sw-dropdown-popup{
+  background:white;
+  border:1px solid var(--line);
+  border-radius:12px;
+  box-shadow:0 12px 32px #201c1521,0 2px 6px #201c150d;
+  overflow:hidden
+}
+.sw-dropdown-list{
+  max-height:min(320px,calc(var(--available-height) - 2px));
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  padding:5px;
+  scrollbar-width:thin
+}
+.sw-dropdown-item{
+  display:grid;
+  grid-template-columns:minmax(0,1fr) 16px;
+  align-items:center;
+  gap:10px;
+  padding:9px 11px;
+  min-height:40px;
+  font-size:14px;
+  line-height:1.4;
+  font-weight:500;
+  color:var(--ink);
+  overflow-wrap:anywhere;
+  border-radius:8px;
+  cursor:pointer;
+  user-select:none;
+  outline:none
+}
+.sw-dropdown-item[data-selected]{
+  background:var(--surface-tint);
+  color:var(--accent-ink);
+  font-weight:700
+}
+.sw-dropdown-item[data-highlighted]{
+  background:var(--surface-warm);
+  box-shadow:inset 3px 0 var(--accent)
+}
+.sw-dropdown-item[data-selected][data-highlighted]{background:var(--accent-tint)}
+.sw-dropdown-item[data-disabled]{opacity:.5;cursor:not-allowed}
+@media(pointer:coarse){
+  .sw-dropdown-item{min-height:46px;font-size:16px}
+}
+@media(prefers-reduced-motion:reduce){
+  .sw-dropdown-icon{transition:none}
+}
+
+.field-error{
+  display:block;
+  color:#ac2821;
+  font-size:12px;
+  font-weight:500;
+  line-height:1.4;
+  text-align:left
+}
+.admin-password-input .field-error{
+  grid-column:1/-1;
+  grid-row:2
+}
+body :is(input,textarea,.sw-dropdown)[aria-invalid=true]{
+  border-color:#c44236
 }

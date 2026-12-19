@@ -1,5 +1,8 @@
 'use client';
 
+import { ValidatedInput, ValidatedTextarea } from '@/components/validated-field';
+import Dropdown from '@/components/dropdown';
+
 import BrandLogo from '@/components/brand-logo';
 import AdminDateFilter from '@/components/admin-date-filter';
 import AdminAgent from '@/components/admin-agent';
@@ -156,7 +159,7 @@ function PasswordField({ label, autoComplete }: {
   return <div className="admin-password">
     <label htmlFor={id}>{label}</label>
     <div className="admin-password-input">
-      <input ref={input} id={id} name="password" type={visible ? 'text' : 'password'} autoComplete={autoComplete}
+      <ValidatedInput ref={input} id={id} name="password" type={visible ? 'text' : 'password'} autoComplete={autoComplete}
         minLength={newPassword ? staffPasswordMinLength : undefined} maxLength={staffPasswordMaxLength}
         aria-describedby={newPassword ? id + '-hint' : undefined} spellCheck={false} autoCapitalize="none" required />
       <button ref={toggle} className="admin-control" type="button" aria-controls={id} aria-label={visible ? 'Hide password' : 'Show password'}
@@ -284,15 +287,15 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         void action('documents', { documentId: file.id, action: data.get('decision'), note: data.get('note') });
-      }}><label>Review decision<select name="decision"><option value="approve">Approve version</option><option value="reject">Request correction</option></select></label>
-        <label>Review note<input name="note" required minLength={3} maxLength={500} /></label>
+      }}><label>Review decision<Dropdown name="decision"><option value="approve">Approve version</option><option value="reject">Request correction</option></Dropdown></label>
+        <label>Review note<ValidatedInput name="note" required minLength={3} maxLength={500} /></label>
         <button className="button button-small" disabled={busy}>Save review</button>
       </form>}
       {!held && paid && !file.release && file.review?.state === 'approved' && can('documents:release') && <form className="stacked-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
         void action('documents', { documentId: file.id, action: 'release', reviewId: file.review?.id, email: data.get('email'), recipientConfirmed: data.get('confirm') === 'on' });
-      }}><label>Verified email<input name="email" type="email" required /></label>
+      }}><label>Verified email<ValidatedInput name="email" type="email" required /></label>
         <label className="checkbox-label"><input name="confirm" type="checkbox" required /> I verified this recipient for the order.</label>
         <button className="button button-small" disabled={busy}>Release this version and email recipient</button>
       </form>}
@@ -304,13 +307,13 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
             void action('documents', { documentId: file.id, action: 'record-renewal', documentType: data.get('documentType'),
               state: data.get('state'), expiryDate: data.get('expiryDate') || null, detailsConfirmed: data.get('confirm') === 'on' });
           }}>
-            <label>Document type<select required name="documentType" defaultValue={file.renewal?.documentType ?? ''}>
+            <label>Document type<Dropdown required name="documentType" defaultValue={file.renewal?.documentType ?? ''}>
               <option value="" disabled>Choose a type</option>
               {documentTypes.map(id => <option value={id} key={id}>{documentTypeName(id)}</option>)}
-            </select></label>
-            <label>Version status<select name="state" defaultValue={file.renewal?.state ?? 'current'}>
+            </Dropdown></label>
+            <label>Version status<Dropdown name="state" defaultValue={file.renewal?.state ?? 'current'}>
               <option value="current">Current version</option><option value="superseded">Superseded by a replacement</option><option value="no-expiry">No expiry applies</option>
-            </select></label>
+            </Dropdown></label>
             <label>Verified expiry date<input name="expiryDate" type="date" defaultValue={file.renewal?.expiryDate ?? ''} /></label>
             <p className="admin-source">Leave the date blank if expiry is unknown or does not apply.</p>
             <label className="checkbox-label"><input name="confirm" type="checkbox" required /> I checked these details against the issued document.</label>
@@ -324,10 +327,10 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       {!order.documentsCreatedAt && !order.documents.length && <button className="text-link" type="button" disabled={busy} onClick={() => action('documents-created', {})}>Mark documents created</button>}
       <form className="stacked-form" onSubmit={event => { event.preventDefault(); void update('/orders', { method: 'PATCH', body: new FormData(event.currentTarget) }); }}>
         <input type="hidden" name="reference" value={order.reference} />
-        <label>Order status<select name="status" key={order.status} defaultValue={order.status === 'paid' ? 'processing' : order.status}>
+        <label>Order status<Dropdown name="status" key={order.status} defaultValue={order.status === 'paid' ? 'processing' : order.status}>
           {statuses.filter(status => !['paid', 'payment_pending'].includes(status) && (status !== 'out_for_delivery' || order.delivery === 'delivery') &&
             (status !== 'ready_for_collection' || order.delivery === 'collection' && !(order.insurance && !order.services?.length))).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
-        </select></label>
+        </Dropdown></label>
         <label>Attach a version for QA<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" /></label>
         <button className="button button-small" disabled={busy}>Save fulfilment update</button>
       </form>
@@ -341,8 +344,8 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
           if (window.confirm('Submit this exceptional refund to Paystack?')) {
             void action('refund', { action: 'refund', reason: data.get('reason'), amountKobo: Math.round(Number(data.get('amount')) * 100) });
           }
-        }}><label>Refund amount (₦)<input name="amount" type="number" min="0.01" max={order.total} step="0.01" defaultValue={order.total} required /></label>
-          <label>Reason<textarea name="reason" required minLength={10} maxLength={250} /></label>
+        }}><label>Refund amount (₦)<ValidatedInput name="amount" type="number" min="0.01" max={order.total} step="0.01" defaultValue={order.total} required /></label>
+          <label>Reason<ValidatedTextarea name="reason" required minLength={10} maxLength={250} /></label>
           <button className="button button-small" disabled={busy}>Submit refund to Paystack</button>
         </form>}
     </section>}
@@ -574,7 +577,7 @@ export default function Admin() {
     </div> : session === null ? <main className="admin-login"><span className="admin-icon"><ShieldCheck size={23} aria-hidden="true" /></span><h1>Staff sign-in</h1>
       <p>Sign in with your staff account.</p>
       <form className="stacked-form" onSubmit={login}>
-        <label>Email<input name="email" type="email" autoComplete="username" required /></label>
+        <label>Email<ValidatedInput name="email" type="email" autoComplete="username" required /></label>
         <PasswordField label="Password" autoComplete="current-password" />
         <button className="button" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
         {error && <div className="form-error" role="alert">{error}</div>}
@@ -600,7 +603,7 @@ export default function Admin() {
           </div>
           {(tab === 'overview' || tab === 'orders') && allowed('orders:read') && <>
             <div className="admin-filters admin-filter-bar">
-              <label>Customer segment<select value={filters.segment} onChange={event => changeFilters({ segment: event.target.value === 'b2b' ? 'b2b' : 'b2c', view: 'all' })}><option value="b2c">B2C retail</option><option value="b2b">B2B corporate</option></select></label>
+              <label>Customer segment<Dropdown value={filters.segment} onValueChange={choice => changeFilters({ segment: choice === 'b2b' ? 'b2b' : 'b2c', view: 'all' })}><option value="b2c">B2C retail</option><option value="b2b">B2B corporate</option></Dropdown></label>
               {filters.segment === 'b2c' && <>
                 <AdminDateFilter label="From" value={filters.from} onChange={event => changeFilters({ from: event.target.value })} />
                 <AdminDateFilter label="Through" value={filters.to} onChange={event => changeFilters({ to: event.target.value })} />
@@ -627,7 +630,7 @@ export default function Admin() {
             {tab === 'orders' && filters.segment === 'b2c' && <>
               <form className="admin-filters admin-filter-bar admin-order-search" onSubmit={event => { event.preventDefault(); changeFilters({ q: search }); }}>
                 <label>Search orders<input type="search" value={search} maxLength={100} placeholder="Reference, contact or vehicle" onChange={event => setSearch(event.target.value)} /></label>
-                <label>Status<select value={filters.view} onChange={event => changeFilters({ view: event.target.value as OrderView })}>{Object.entries(orderViews).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
+                <label>Status<Dropdown value={filters.view} onValueChange={choice => changeFilters({ view: choice as OrderView })}>{Object.entries(orderViews).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</Dropdown></label>
                 <button className="button button-small"><Search size={16} aria-hidden="true" /> Search</button>
               </form>
               {dashboardPending ? <AdminSkeleton label="Loading retail orders" /> : dashboard && (dashboard.orders.length ? <div className="admin-table" role="region" aria-label="Retail orders" tabIndex={0}><table><thead><tr><th scope="col">Order / customer</th><th scope="col">Vehicle / services</th><th scope="col">Amount / payment</th><th scope="col">Processing</th><th scope="col">Documents / delivery</th><th scope="col">Details</th></tr></thead>
@@ -652,9 +655,9 @@ export default function Admin() {
           {corporateView && allowed('orders:read') && <CorporateRegister onViewRetail={() => { changeFilters({ segment: 'b2c', view: 'all' }); setTab('orders'); }} />}
           {tab === 'renewals' && allowed('orders:read') && <>
             <div className="admin-filters admin-filter-bar">
-              <label>Expiry filter<select value={renewalBand} onChange={event => showRenewals(event.target.value as RenewalBand)}>
+              <label>Expiry filter<Dropdown value={renewalBand} onValueChange={choice => showRenewals(choice as RenewalBand)}>
                 {Object.entries(renewalBands).map(([key, label]) => <option value={key} key={key}>{label}</option>)}
-              </select></label>
+              </Dropdown></label>
               {renewals && <button type="button" className="admin-control" onClick={() => showRenewals('unknown')}>Unknown expiry · {renewals.counts.unknown}</button>}
             </div>
             <p className="admin-source admin-filter-source">B2C issued documents · Africa/Lagos{renewals && ' · Refreshed ' + new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(renewals.refreshedAt)) + ' WAT'}</p>
@@ -685,8 +688,8 @@ export default function Admin() {
           {tab === 'overview' && !allowed('orders:read') && <EmptyState icon={ShieldCheck} title="Order metrics are restricted" description="Open a section available to your staff role from the workspace menu." />}
           {tab === 'agent' && allowed('agent:sandbox') && <AdminAgent />}
           {tab === 'staff' && (activeListPending ? <AdminSkeleton variant="form" label="Loading staff accounts" /> : <section className="admin-panel"><h2>Staff accounts</h2>
-            <form className="stacked-form" onSubmit={saveStaff}><label>Full name<input name="name" minLength={2} maxLength={100} required /></label><label>Staff email<input name="email" type="email" required /></label>
-              <label>Role<select name="role">{staffRoles.filter(role => role !== 'super-admin').map(role => <option value={role} key={role}>{staffRoleLabels[role]}</option>)}<option value="super-admin">Super admin</option></select></label>
+            <form className="stacked-form" onSubmit={saveStaff}><label>Full name<ValidatedInput name="name" minLength={2} maxLength={100} required /></label><label>Staff email<ValidatedInput name="email" type="email" required /></label>
+              <label>Role<Dropdown name="role">{staffRoles.filter(role => role !== 'super-admin').map(role => <option value={role} key={role}>{staffRoleLabels[role]}</option>)}<option value="super-admin">Super admin</option></Dropdown></label>
               <PasswordField label="Set an initial password" autoComplete="new-password" />
               <button className="button button-small" disabled={busy}>Create staff account</button>
             </form>
@@ -700,10 +703,9 @@ export default function Admin() {
             </div>)}
           </section>)}
           {tab === 'enquiries' && (activeListPending ? <AdminSkeleton label="Loading enquiries" /> : leads && (leads.length ? <div className="admin-leads">{leads.map(lead => <article key={lead._id}><h3>{lead.company || lead.name}</h3><p>{lead.kind} · {lead.email} · {lead.phone}</p><p>{lead.documents?.join(', ')}</p><p className="lead-message">{lead.message}</p><ArchiveStatus record={lead} />
-            <select aria-label="Enquiry status" value={lead.status} disabled={busy} onChange={event => {
-              const status = event.target.value;
+            <Dropdown aria-label="Enquiry status" value={lead.status} disabled={busy} onValueChange={status => {
               void perform(async () => { await api('/enquiries', json('PATCH', { id: lead._id, status })); setRevision(value => value + 1); });
-            }}><option value="new">New</option><option value="contacted">Contacted</option><option value="resolved">Resolved</option></select>
+            }}><option value="new">New</option><option value="contacted">Contacted</option><option value="resolved">Resolved</option></Dropdown>
           </article>)}</div> : !error && <EmptyState icon={MessageSquareText} title="No enquiries yet" description="Enquiries assigned to your scope will appear here." />))}
           {tab === 'notifications' && (activeListPending ? <AdminSkeleton label="Loading notifications" /> : jobs && (jobs.length ? <div className="admin-leads">{jobs.map(job => <article key={job.key}><h3>{job.subject}</h3><p>{job.lastError || 'Queued for delivery'}</p><small>{job.attempts} delivery attempts</small></article>)}</div>
             : !error && <EmptyState icon={Bell} title="No pending notifications" />))}

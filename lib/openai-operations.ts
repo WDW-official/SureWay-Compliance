@@ -1,11 +1,11 @@
 import 'server-only';
 import { z } from 'zod';
 import { orderViews } from './admin-orders';
-import { servicesForVehicle, vehicleTypes, LAGOS_DELIVERY_FEE, THIRD_PARTY_PREMIUM, COMPREHENSIVE_PERCENT } from './catalog';
+import { servicesForVehicle, vehicleTypes, vehicleUses, canOrderOnline, INSURANCE_SERVICE_CHARGE, LAGOS_DELIVERY_FEE, THIRD_PARTY_PREMIUM, COMPREHENSIVE_PERCENT } from './catalog';
 
 const periods = ['today', 'last_7_days', 'last_30_days'] as const;
 const orderArgs = z.strictObject({ period: z.enum(periods) });
-const catalogueArgs = z.strictObject({ vehicleType: z.enum(vehicleTypes) });
+const catalogueArgs = z.strictObject({ vehicleType: z.enum(vehicleTypes), vehicleUse: z.enum(vehicleUses) });
 const tools = [
   {
     type: 'function', name: 'get_retail_order_counts', strict: true,
@@ -14,8 +14,8 @@ const tools = [
   },
   {
     type: 'function', name: 'get_service_catalogue', strict: true,
-    description: 'Read public SureWay document prices and ordering eligibility by vehicle category.',
-    parameters: { type: 'object', properties: { vehicleType: { type: 'string', enum: vehicleTypes } }, required: ['vehicleType'], additionalProperties: false }
+    description: 'Read public SureWay document prices and ordering eligibility by vehicle category and use. Default to Private when unspecified.',
+    parameters: { type: 'object', properties: { vehicleType: { type: 'string', enum: vehicleTypes }, vehicleUse: { type: 'string', enum: vehicleUses } }, required: ['vehicleType', 'vehicleUse'], additionalProperties: false }
   }
 ];
 const instructions = [
@@ -70,11 +70,15 @@ async function runTool(name: string, raw: string) {
   if (name === 'get_service_catalogue') {
     const parsed = catalogueArgs.safeParse(args);
     if (!parsed.success) return { error: 'Unsupported vehicle category.' };
+    if (!canOrderOnline(parsed.data.vehicleType, parsed.data.vehicleUse)) {
+      return { available: false, reason: 'No online pricing for this vehicle type and use.' };
+    }
     return {
       source: 'SureWay service catalogue', currency: 'NGN', vehicleType: parsed.data.vehicleType,
-      services: servicesForVehicle(parsed.data.vehicleType).map(({ name, fee, charge }) => ({ name, fee, charge })),
+      vehicleUse: parsed.data.vehicleUse, insuranceServiceCharge: INSURANCE_SERVICE_CHARGE,
+      services: servicesForVehicle(parsed.data.vehicleType, parsed.data.vehicleUse).map(({ name, fee, charge }) => ({ name, fee, charge })),
       vatOnServiceChargePercent: 7.5, lagosDocumentDelivery: LAGOS_DELIVERY_FEE,
-      thirdPartyPremium: THIRD_PARTY_PREMIUM, comprehensivePercent: COMPREHENSIVE_PERCENT
+      thirdPartyPremium: THIRD_PARTY_PREMIUM[parsed.data.vehicleUse], comprehensivePercent: COMPREHENSIVE_PERCENT
     };
   }
   return { error: 'Tool unavailable.' };

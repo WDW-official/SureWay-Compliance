@@ -1,5 +1,7 @@
 'use client';
 
+import Dropdown from '@/components/dropdown';
+
 import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, CalendarClock, CarFront, FileClock, FileText, FolderOpen, RefreshCw, Search } from 'lucide-react';
 import AdminDateFilter from '@/components/admin-date-filter';
@@ -87,13 +89,13 @@ export default function CorporateRegister({ onViewRetail }: { onViewRetail: () =
   return <section className="admin-corporate" aria-label="Corporate working register">
     <div className="admin-filters admin-filter-bar">
       {!!data?.clients.length && <label>Corporate client
-        <select value={register?.id ?? client} onChange={event => {
-          setClient(event.target.value);
+        <Dropdown value={register?.id ?? client} onValueChange={choice => {
+          setClient(choice);
           setData(null);
           setLoading(true);
           setFilters(initialFilters);
           setSearch('');
-        }}>{data.clients.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</select>
+        }}>{data.clients.map(item => <option value={item.id} key={item.id}>{item.name}</option>)}</Dropdown>
       </label>}
       <button type="button" className="admin-control" disabled={loading} onClick={() => {
         manualRefresh.current = true;
@@ -139,12 +141,12 @@ export default function CorporateRegister({ onViewRetail }: { onViewRetail: () =
           updateFilters({ q: search });
         }}>
           <label>Search register<input type="search" maxLength={100} value={search} onChange={event => setSearch(event.target.value)} placeholder="Vehicle, plate, division or document" /></label>
-          <label>Expiry status<select value={filters.band} onChange={event => updateFilters({ band: event.target.value as RenewalBand })}>
+          <label>Expiry status<Dropdown value={filters.band} onValueChange={choice => updateFilters({ band: choice as RenewalBand })}>
             {Object.entries(renewalBands).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-          </select></label>
-          {register.hasLocations && <label>Location<select value={filters.location} onChange={event => updateFilters({ location: event.target.value })}>
+          </Dropdown></label>
+          {register.hasLocations && <label>Location<Dropdown value={filters.location} onValueChange={choice => updateFilters({ location: choice })}>
             <option value="">All locations</option>{report.locations.map(item => <option value={item} key={item}>{item}</option>)}
-          </select></label>}
+          </Dropdown></label>}
           <AdminDateFilter label="Expiry from" value={filters.from} max={filters.to || undefined} onChange={event => updateFilters({ from: event.target.value })} />
           <AdminDateFilter label="Expiry through" value={filters.to} min={filters.from || undefined} onChange={event => updateFilters({ to: event.target.value })} />
           <button type="submit" className="button button-small"><Search size={16} aria-hidden="true" /> Search</button>

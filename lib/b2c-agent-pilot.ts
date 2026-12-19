@@ -46,9 +46,11 @@ export function buildPilotInput(order: Document) {
   const uploads = Array.isArray(order.uploads) ? order.uploads : [];
   const requests = {
     cmr: requestKinds.find(kind => kind === order.requests?.cmr),
-    tint: requestKinds.find(kind => kind === order.requests?.tint)
+    tint: requestKinds.find(kind => kind === order.requests?.tint),
+    'speed-limiter': requestKinds.find(kind => kind === order.requests?.['speed-limiter'])
   };
-  const evidence = requiredPermitUploads(serviceIds, requests, order.permitEvidenceVersion ?? 1);
+  const version = order.permitEvidenceVersion ?? 1;
+  const evidence = requiredPermitUploads(serviceIds, requests, version);
   const supportingDocumentTypes = uploadKinds.filter(kind => uploads.some(file => file?.documentType === kind));
   return {
     testOrder: orderPaymentMode(order) === 'test',
@@ -57,9 +59,11 @@ export function buildPilotInput(order: Document) {
     services: services.filter(service => serviceIds.includes(service.id)).map(service => service.name),
     supportingDocumentTypes,
     permitRequests: requests,
-    permitEvidence: evidence.permits.length ? {
+    permitEvidence: evidence.permits.length && evidence.kinds.length ? {
       acceptableDocumentTypes: evidence.kinds,
-      evidenceTypePresent: supportingDocumentTypes.some(kind => evidence.kinds.includes(kind))
+      evidenceTypePresent: version >= 3
+        ? evidence.kinds.every(kind => supportingDocumentTypes.includes(kind))
+        : supportingDocumentTypes.some(kind => evidence.kinds.includes(kind))
     } : null,
     customerConfirmedVehicleMatch: order.documentsBelongToVehicle === true
   };

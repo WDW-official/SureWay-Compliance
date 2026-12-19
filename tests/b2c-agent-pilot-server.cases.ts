@@ -25,6 +25,16 @@ test('new permit orders are reviewed under the evidence rule in effect when they
   });
 });
 
+test('review distinguishes legacy renewals from current mixed applications', () => {
+  const renewal = { ...order, services: ['tint'], requests: { tint: 'renewal' }, uploads: [{ documentType: 'proof-of-ownership' }] };
+  assert.equal(buildPilotInput({ ...renewal, permitEvidenceVersion: 2 }).permitEvidence?.evidenceTypePresent, true);
+  const current = { ...renewal, permitEvidenceVersion: 3 };
+  assert.equal(buildPilotInput(current).permitEvidence?.evidenceTypePresent, false);
+  const mixed = { ...current, services: ['tint', 'speed-limiter'], requests: { tint: 'new', 'speed-limiter': 'renewal' } };
+  assert.equal(buildPilotInput(mixed).permitEvidence?.evidenceTypePresent, false);
+  assert.equal(buildPilotInput({ ...mixed, uploads: [...mixed.uploads, ...order.uploads] }).permitEvidence?.evidenceTypePresent, true);
+});
+
 test('document review includes only selected contact and verified payment fields', () => {
   const details = buildOrderReviewDetails({ ...order, paidAt: now, authorization: { card_number: 'private card' }, accessTokenHash: 'private token' });
   assert.deepEqual(details.customer, { name: order.name, email: order.email, phone: order.phone, address: order.address });

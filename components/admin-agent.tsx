@@ -1,5 +1,8 @@
 'use client';
 
+import { ValidatedTextarea } from '@/components/validated-field';
+import Dropdown from '@/components/dropdown';
+
 import { Bot, CircleCheck, FileText, FlaskConical, FolderOpen, LoaderCircle, Radio, RefreshCw, SendHorizontal } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import AdminSkeleton from './admin-skeleton';
@@ -142,12 +145,12 @@ export default function AdminAgent() {
             event.preventDefault();
             void runLiveAction({ action: 'ask', source: liveSource, question: liveQuestion });
           }}>
-            <label className="agent-source-field">Data source<select value={liveSource} disabled={liveBusy} onChange={event => setLiveSource(event.target.value as LiveSource)}>
+            <label className="agent-source-field">Data source<Dropdown value={liveSource} disabled={liveBusy} onValueChange={choice => setLiveSource(choice as LiveSource)}>
               <option value="retail">Retail orders</option>
               <option value="drive" disabled={!config.driveTestAvailable}>Google Drive folder</option>
               <option value="both" disabled={!config.driveTestAvailable}>Retail orders and Google Drive</option>
-            </select></label>
-            <label>Question or request<textarea value={liveQuestion} onChange={event => setLiveQuestion(event.target.value)}
+            </Dropdown></label>
+            <label>Question or request<ValidatedTextarea value={liveQuestion} onChange={event => setLiveQuestion(event.target.value)}
               maxLength={800} required disabled={liveBusy} placeholder="How many retail orders were placed in the last 7 days?" /></label>
             <div className="agent-form-footer">
               <p>Use an order reference for lookups or review requests. Keep contact details and credentials out of the question.</p>
@@ -202,7 +205,7 @@ export default function AdminAgent() {
         {config.enabled ? <>
           {!hosted && <p className="agent-model">{config.model}</p>}
           <form className="agent-form" onSubmit={ask}>
-            <label>Sandbox question<textarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
+            <label>Sandbox question<ValidatedTextarea value={question} onChange={event => setQuestion(event.target.value)} maxLength={500} required disabled={busy} /></label>
             {!hosted && <div className="agent-examples">
               {examples.map(example => <button key={example} className="admin-control" type="button" disabled={busy} onClick={() => setQuestion(example)}>{example}</button>)}
             </div>}

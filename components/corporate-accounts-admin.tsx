@@ -1,5 +1,8 @@
 'use client';
 
+import { ValidatedInput } from '@/components/validated-field';
+import Dropdown from '@/components/dropdown';
+
 import { useEffect, useState, type FormEvent } from 'react';
 import { CorporateBatchView, portalRequest, type CorporateView } from './corporate-pilot-ui';
 import { money } from '@/lib/catalog';
@@ -70,10 +73,10 @@ export default function CorporateAccountsAdmin() {
   return <section className="admin-panel">
     <h2>Corporate accounts and fleet work</h2>
     <p>Review company registrations, authorize submitted quotations and track the work by vehicle.</p>
-    <div className="stacked-form"><label>Company<select disabled={loading || busy} value={id} onChange={event => { setCompany(null); setId(event.target.value); }}>
+    <div className="stacked-form"><label>Company<Dropdown disabled={loading || busy} value={id} onValueChange={choice => { setCompany(null); setId(choice); }}>
       <option value="">{list.companies.length ? 'Choose a company' : 'No corporate accounts'}</option>
       {list.companies.map(item => <option key={item.id} value={item.id}>{item.name} · {item.state}</option>)}
-    </select></label></div>
+    </Dropdown></label></div>
     <button className="admin-control" disabled={loading || busy} onClick={() => setRefresh(value => value + 1)}>Refresh accounts</button>{' '}
     {page > 1 && <button className="admin-control" disabled={loading || busy} onClick={() => changePage(page - 1)}>Previous page</button>}{' '}
     {list.hasMore && <button className="admin-control" disabled={loading || busy} onClick={() => changePage(page + 1)}>Next page</button>}
@@ -83,7 +86,7 @@ export default function CorporateAccountsAdmin() {
       <h3>{company.name}</h3>
       <p>{company.representativeName} · {company.email}</p>
       {company.state === 'pending' ? <form className="stacked-form" onSubmit={approveCompany}>
-        <label>Approved licence renewal price per vehicle (₦)<input name="rate" type="number" min="0.01" max="1000000" step="0.01" required /></label>
+        <label>Approved licence renewal price per vehicle (₦)<ValidatedInput name="rate" type="number" min="0.01" max="1000000" step="0.01" required /></label>
         <label><input type="checkbox" name="verified" required /> I verified the company and its authorised representative.</label>
         <button className="admin-control" disabled={busy || loading}>Approve company</button>
       </form> : <>
@@ -96,7 +99,7 @@ export default function CorporateAccountsAdmin() {
             const data = new FormData(event.currentTarget);
             void act({ action: 'authorize-quote', id: batch.id, creditRef: data.get('reference'), creditVerified: data.get('verified') === 'on' });
           }}>
-            <label>Approved corporate credit reference<input name="reference" required minLength={3} maxLength={80} /></label>
+            <label>Approved corporate credit reference<ValidatedInput name="reference" required minLength={3} maxLength={80} /></label>
             <label><input type="checkbox" name="verified" required /> I confirmed approved credit covers this quotation.</label>
             <button className="admin-control" disabled={busy || loading}>Authorize quotation</button>
           </form>}

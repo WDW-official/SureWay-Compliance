@@ -39,7 +39,8 @@ export function parseFleetRows(rows: readonly (readonly unknown[])[]): FleetVehi
     const id = fleetId.safeParse(row[0]);
     const plate = typeof row[1] === 'string' ? row[1].trim().toUpperCase().replace(/\s+/g, ' ') : '';
     const plateKey = plate.replace(/[\s-]/g, '');
-    const vehicleType = vehicleTypes.find(type => type === row[2] && type !== 'Other / not sure');
+    // Existing fleet spreadsheets can still contain the previous category labels.
+    const vehicleType = [...vehicleTypes, 'Bus', 'Truck / van'].find(type => type === row[2] && type !== 'Other / not sure');
     if (!id.success || !/^[A-Z0-9 -]{3,30}$/.test(plate) || plateKey.length < 3 || !vehicleType ||
         row.slice(4).some(value => value != null && value !== '')) {
       throw new CorporatePilotError('Row ' + number + ' has an invalid vehicle ID, plate or vehicle type.');

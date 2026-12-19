@@ -4,7 +4,7 @@ export const services = [{
   description: 'Keep your vehicle licence up to date.',
   category: 'Essentials',
   fee: [4000, 5000, 8000],
-  charge: 3000,
+  charge: 3500,
   icon: 'document',
   timeframe: '2–3 working days'
 }, {
@@ -12,8 +12,9 @@ export const services = [{
   name: 'Roadworthiness certificate',
   description: 'Renew your roadworthiness documentation.',
   category: 'Essentials',
-  fee: [10500, 12500, 20500],
-  charge: 3000,
+  fee: [10000, 12000, 18000],
+  commercialFee: [10500, 12500, 20000],
+  charge: 3500,
   icon: 'car',
   timeframe: '3–5 working days'
 }, {
@@ -22,7 +23,7 @@ export const services = [{
   description: 'Get your vehicle ownership documentation sorted.',
   category: 'Essentials',
   fee: 2500,
-  charge: 3000,
+  charge: 2500,
   icon: 'person',
   timeframe: '2–3 working days'
 }, {
@@ -31,7 +32,7 @@ export const services = [{
   description: 'Permit processing for eligible commercial vehicles.',
   category: 'Commercial',
   fee: 10000,
-  charge: 3000,
+  charge: 3500,
   icon: 'shield',
   timeframe: '3–5 working days'
 }, {
@@ -39,7 +40,8 @@ export const services = [{
   name: 'Tint permit',
   description: 'For factory-fitted or non-factory tint.',
   category: 'Permits',
-  fee: 40000,
+  fee: 35000,
+  commercialFee: 40000,
   charge: 5000,
   icon: 'shield',
   timeframe: 'Subject to approval'
@@ -48,8 +50,8 @@ export const services = [{
   name: 'Central Motor Registry',
   description: 'Central Motor Registry document processing.',
   category: 'Permits',
-  fee: 9000,
-  charge: 3000,
+  fee: 12000,
+  charge: 3500,
   icon: 'document',
   timeframe: '3–5 working days'
 }, {
@@ -65,33 +67,39 @@ export const services = [{
   name: 'Speed limiter',
   description: 'Get help arranging a vehicle speed limiter.',
   category: 'Commercial',
-  fee: 20000,
-  charge: 3000,
+  fee: 18000,
+  commercialFee: 20000,
+  charge: 3500,
   icon: 'gauge'
 }] as const;
-export const vehicleTypes = ['Car', 'SUV', 'Pickup', 'Truck / van', 'Bus', 'Other / not sure'] as const;
+export const vehicleTypes = ['Car', 'SUV', 'Pickup', 'Truck', 'Bus/Van', 'Other / not sure'] as const;
 export type VehicleType = typeof vehicleTypes[number];
 export const vehicleUses = ['Private', 'Commercial'] as const;
 export type VehicleUse = typeof vehicleUses[number];
 export type Delivery = 'delivery' | 'collection';
 export type Insurance = { kind: 'third-party' } | { kind: 'comprehensive'; vehicleValue: number };
 export const LAGOS_DELIVERY_FEE = 5000;
-export const THIRD_PARTY_PREMIUM = 15000;
+export const THIRD_PARTY_PREMIUM = { Private: 15000, Commercial: 20000 } as const;
+export const INSURANCE_SERVICE_CHARGE = 3500;
 export const COMPREHENSIVE_PERCENT = 5;
 export const insuranceLabels = {
   'third-party': 'Third-party insurance',
   comprehensive: 'Comprehensive insurance'
 } as const;
 
-export function servicesForVehicle(vehicle: VehicleType) {
-  if (vehicle === 'Other / not sure') return [];
+export function canOrderOnline(vehicle: VehicleType, use: VehicleUse = 'Private') {
+  return vehicle !== 'Other / not sure' && (vehicle !== 'Truck' || use === 'Commercial');
+}
+
+export function servicesForVehicle(vehicle: VehicleType, use: VehicleUse = 'Private') {
+  if (!canOrderOnline(vehicle, use)) return [];
   const priceIndex = vehicle === 'Car' ? 0 : vehicle === 'SUV' ? 1 : 2;
   return services
-    .filter(service => service.id !== 'heavy-duty-permit' || vehicle === 'Bus' || vehicle === 'Truck / van')
-    .map(service => ({
-      ...service,
-      fee: typeof service.fee === 'number' ? service.fee : service.fee[priceIndex]
-    }));
+    .filter(service => service.id !== 'heavy-duty-permit' || vehicle === 'Bus/Van' || vehicle === 'Truck')
+    .map(service => {
+      const fee = use === 'Commercial' && 'commercialFee' in service ? service.commercialFee : service.fee;
+      return { ...service, fee: typeof fee === 'number' ? fee : fee[priceIndex] };
+    });
 }
 
 export function validVehicleValue(value: number) {
@@ -100,9 +108,9 @@ export function validVehicleValue(value: number) {
     Math.round(kobo / (100 / COMPREHENSIVE_PERCENT)) > 0;
 }
 
-export function calculatePricing(ids: string[], delivery: Delivery, vehicle: VehicleType = 'Car', insurance?: Insurance) {
-  if (vehicle === 'Other / not sure' && (ids.length || insurance)) throw new Error('Choose a vehicle category for an online order.');
-  const catalog = servicesForVehicle(vehicle);
+export function calculatePricing(ids: string[], delivery: Delivery, vehicle: VehicleType = 'Car', insurance?: Insurance, use: VehicleUse = 'Private') {
+  if (!canOrderOnline(vehicle, use) && (ids.length || insurance)) throw new Error('Choose a vehicle category for an online order.');
+  const catalog = servicesForVehicle(vehicle, use);
   const items = [...new Set(ids)].map(id => {
     const service = catalog.find(s => s.id === id);
     if (!service) throw new Error('Unknown service for this vehicle');
@@ -111,16 +119,18 @@ export function calculatePricing(ids: string[], delivery: Delivery, vehicle: Veh
   if (insurance?.kind === 'comprehensive' && !validVehicleValue(insurance.vehicleValue)) {
     throw new Error('Enter a valid vehicle value for comprehensive insurance.');
   }
-  const premiumKobo = insurance?.kind === 'third-party' ? THIRD_PARTY_PREMIUM * 100 :
+  const premiumKobo = insurance?.kind === 'third-party' ? THIRD_PARTY_PREMIUM[use] * 100 :
     insurance?.kind === 'comprehensive' ? Math.round(Math.round(insurance.vehicleValue * 100) / (100 / COMPREHENSIVE_PERCENT)) : 0;
   const documents = items.reduce((sum, item) => sum + item.fee, 0);
-  const charges = items.reduce((sum, item) => sum + item.charge, 0);
+  const insuranceCharge = insurance ? INSURANCE_SERVICE_CHARGE : 0;
+  const charges = items.reduce((sum, item) => sum + item.charge, insuranceCharge);
   const vat = Math.round(charges * 0.075 * 100) / 100;
   const shipping = items.length && delivery === 'delivery' ? LAGOS_DELIVERY_FEE : 0;
   return {
     items,
     documents,
     charges,
+    insuranceCharge,
     premium: premiumKobo / 100,
     vat,
     shipping,
@@ -128,8 +138,11 @@ export function calculatePricing(ids: string[], delivery: Delivery, vehicle: Veh
   };
 }
 
-export const permitIds = ['cmr', 'tint'] as const;
+export const permitIds = ['cmr', 'tint', 'speed-limiter'] as const;
 export type PermitId = typeof permitIds[number];
+export function isPermit(id: string): id is PermitId {
+  return permitIds.some(permit => permit === id);
+}
 export const requestKinds = ['new', 'renewal'] as const;
 export type RequestKinds = Partial<Record<PermitId, typeof requestKinds[number]>>;
 export const uploadKinds = ['vehicle-licence', 'proof-of-ownership', 'other'] as const;
@@ -140,20 +153,32 @@ export const uploadKindLabels: Record<UploadKind, string> = {
   other: 'Other document'
 };
 
-export const permitEvidenceVersion = 2;
-export const permitUploadGuidance = 'New applications require Proof of Ownership. Renewals accept either Proof of Ownership or a Vehicle Licence.';
+export const permitEvidenceVersion = 3;
+export const permitUploadGuidance = 'New applications require Proof of Ownership. Renewals require a Vehicle Licence.';
 export const uploadServiceIds = [...services.map(service => service.id), 'insurance'] as const;
 export type UploadServiceId = typeof uploadServiceIds[number];
 
-export function permitDocumentKinds(request: RequestKinds[PermitId], version = permitEvidenceVersion): readonly UploadKind[] {
-  return request === 'new' ? [version === 1 ? 'vehicle-licence' : 'proof-of-ownership'] : ['proof-of-ownership', 'vehicle-licence'];
-}
-
 export function requiredPermitUploads(ids: readonly string[], requests: RequestKinds, version = permitEvidenceVersion) {
-  const permits = permitIds.filter(id => ids.includes(id));
-  const kinds = permitDocumentKinds(permits.some(id => requests[id] === 'new') ? 'new' : 'renewal', version);
+  const permits = permitIds.filter(id => ids.includes(id) && (id !== 'speed-limiter' || version >= 3));
+  const kinds: UploadKind[] = [];
+  if (version < 3) {
+    // Earlier orders accepted either document for renewal-only requests.
+    if (permits.some(id => requests[id] === 'new')) kinds.push(version === 1 ? 'vehicle-licence' : 'proof-of-ownership');
+    else kinds.push('proof-of-ownership', 'vehicle-licence');
+  } else {
+    if (permits.some(id => requests[id] === 'renewal')) kinds.push('vehicle-licence');
+    if (permits.some(id => id !== 'speed-limiter' && requests[id] === 'new')) kinds.push('proof-of-ownership');
+  }
   return { permits, kinds };
 }
+
+export function missingPermitUpload(kinds: readonly UploadKind[], uploads: readonly { documentType: UploadKind }[]) {
+  const missing = kinds.find(kind => !uploads.some(file => file.documentType === kind));
+  if (missing === 'vehicle-licence') return 'Upload your vehicle licence to renew.';
+  if (missing === 'proof-of-ownership') return 'Upload proof of ownership for this vehicle.';
+  return '';
+}
+
 export const money = (amount: number, decimals = false) => new Intl.NumberFormat('en-NG', {
   style: 'currency',
   currency: 'NGN',

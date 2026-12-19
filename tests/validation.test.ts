@@ -12,7 +12,7 @@ const order = {
   delivery: 'collection',
   channel: 'both',
   consent: true,
-  quotedTotalKobo: 722500
+  quotedTotalKobo: 776250
 };
 test('normalizes customer emails for order lookup', () => {
   assert.equal(orderSchema.parse(order).email, 'ada@example.com');
@@ -34,9 +34,9 @@ test('delivery requires an address; empty services and missing consent are rejec
 });
 test('order validation restricts the Heavy Duty Permit to buses, trucks and vans', () => {
   const permitOrder = { ...order, services: ['heavy-duty-permit'], quotedTotalKobo: 1822500 };
-  for (const vehicleType of ['Car', 'SUV', 'Pickup', 'Bus', 'Truck / van']) {
-    const result = orderSchema.safeParse({ ...permitOrder, vehicleType });
-    assert.equal(result.success, vehicleType === 'Bus' || vehicleType === 'Truck / van', vehicleType);
+  for (const vehicleType of ['Car', 'SUV', 'Pickup', 'Bus/Van', 'Truck']) {
+    const result = orderSchema.safeParse({ ...permitOrder, vehicleType, vehicleUse: 'Commercial' });
+    assert.equal(result.success, vehicleType === 'Bus/Van' || vehicleType === 'Truck', vehicleType);
   }
 });
 test('fleet enquiries require a company and positive vehicle count', () => {
@@ -60,19 +60,36 @@ test('fleet enquiries require a company and positive vehicle count', () => {
   }).success, false);
 });
 
-test('CMR and tint require a request type, the correct supporting evidence and vehicle confirmation', () => {
-  const base = { ...order, services: ['cmr', 'tint'] };
-  const licence = { token: 'example-licence', documentType: 'vehicle-licence' };
-  const poc = { token: 'example-poc', documentType: 'proof-of-ownership' };
-  const mixed = { ...base, requests: { cmr: 'new', tint: 'renewal' }, documentsBelongToVehicle: true };
-  assert.equal(orderSchema.safeParse(base).success, false);
-  assert.equal(orderSchema.safeParse(mixed).success, false);
-  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [licence] }).success, false);
-  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [poc], documentsBelongToVehicle: false }).success, false);
-  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [poc] }).success, true);
-  for (const document of [poc, licence]) {
-    assert.equal(orderSchema.safeParse({ ...mixed, requests: { cmr: 'renewal', tint: 'renewal' }, uploads: [document] }).success, true);
+const licence = { token: 'example-licence', documentType: 'vehicle-licence' };
+const poc = { token: 'example-poc', documentType: 'proof-of-ownership' };
+
+test('each renewal requires a vehicle licence and vehicle confirmation', () => {
+  for (const id of ['cmr', 'tint', 'speed-limiter']) {
+    const base = { ...order, services: [id], documentsBelongToVehicle: true };
+    const renewal = { ...base, requests: { [id]: 'renewal' } };
+    assert.equal(orderSchema.safeParse({ ...base, uploads: [licence] }).success, false);
+    for (const uploads of [[], [poc], [{ ...licence, documentType: 'other', serviceId: id }]]) {
+      const result = orderSchema.safeParse({ ...renewal, uploads });
+      assert.equal(result.success, false);
+      assert.match(result.error!.issues[0].message, /vehicle licence/i);
+    }
+    assert.equal(orderSchema.safeParse({ ...renewal, uploads: [licence], documentsBelongToVehicle: false }).success, false);
+    assert.equal(orderSchema.safeParse({ ...renewal, uploads: [licence] }).success, true);
+    const application = { ...base, requests: { [id]: 'new' } };
+    assert.equal(orderSchema.safeParse({ ...application, uploads: [poc] }).success, true);
+    assert.equal(orderSchema.safeParse({ ...application, uploads: [licence] }).success, id === 'speed-limiter');
+    assert.equal(orderSchema.safeParse({ ...application, documentsBelongToVehicle: false }).success, id === 'speed-limiter');
   }
+});
+
+test('renewals share a licence and mixed applications require both documents', () => {
+  const base = { ...order, services: ['cmr', 'tint', 'speed-limiter'], documentsBelongToVehicle: true };
+  const requests = { cmr: 'renewal', tint: 'renewal', 'speed-limiter': 'renewal' };
+  assert.equal(orderSchema.safeParse({ ...base, requests, uploads: [licence] }).success, true);
+  const mixed = { ...base, requests: { ...requests, cmr: 'new' } };
+  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [licence] }).success, false);
+  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [poc] }).success, false);
+  assert.equal(orderSchema.safeParse({ ...mixed, uploads: [licence, poc] }).success, true);
 });
 
 test('optional supporting uploads can be attached only to services in the order', () => {
@@ -90,4 +107,13 @@ test('allows insurance alone and rejects invalid values or unpriced vehicles', (
     assert.equal(orderSchema.safeParse({ ...base, insurance: { kind: 'comprehensive', vehicleValue } }).success, false);
   }
   assert.equal(orderSchema.safeParse({ ...base, insurance: { kind: 'comprehensive', vehicleValue: 10_000_000 } }).success, true);
+});
+
+test('truck orders require commercial use for documents and standalone insurance', () => {
+  for (const data of [order, { ...order, services: [], insurance: { kind: 'third-party' } }]) {
+    const truck = { ...data, vehicleType: 'Truck' };
+    assert.equal(orderSchema.safeParse(truck).success, false);
+    assert.equal(orderSchema.safeParse({ ...truck, vehicleUse: 'Private' }).success, false);
+    assert.equal(orderSchema.safeParse({ ...truck, vehicleUse: 'Commercial' }).success, true);
+  }
 });

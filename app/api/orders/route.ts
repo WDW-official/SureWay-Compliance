@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     const data = parsed.data;
     const reference = 'SW-' + randomBytes(8).toString('hex').toUpperCase();
     const accessToken = randomToken();
-    const pricing = calculatePricing(data.services, data.delivery, data.vehicleType, data.insurance);
+    const pricing = calculatePricing(data.services, data.delivery, data.vehicleType, data.insurance, data.vehicleUse);
     if (Math.round(pricing.total * 100) !== data.quotedTotalKobo) {
       return NextResponse.json({ error: 'Your price has changed. Refresh the page and review the updated total.' }, { status: 409 });
     }
