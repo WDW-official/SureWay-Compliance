@@ -1,6 +1,10 @@
 'use client';
 
 import { ValidatedInput, ValidatedTextarea } from '@/components/validated-field';
+import Communications from '@/components/communications';
+import VendorManagement from '@/components/vendor-management';
+import OrderVerification from '@/components/order-verification';
+import { vendorServices, type Report, type Verification } from '@/lib/verification';
 import Dropdown from '@/components/dropdown';
 
 import BrandLogo from '@/components/brand-logo';
@@ -26,17 +30,30 @@ type Archive = { driveFolderId?: string; submissionState?: string; submissionAtt
 type Row = {
   _id: string; reference: string; name: string; email: string; phone: string; plate: string; make: string;
   vehicleType?: string; status: string; total: number; services: string[]; delivery: string;
+  verification?: Verification;
+  correction?: { state: 'requested' | 'submitted'; note: string };
   paymentVerified: boolean; documentsCreated: boolean;
 };
 type StaffDocument = {
   id: string; name: string; review?: { id: string; state: 'approved' | 'rejected'; note: string };
+  service?: string;
+  vendor?: { service: string; vendorName: string; version: number };
   release?: { email: string };
   renewal?: { documentType: string; state: RenewalState; expiryDate: string | null };
 };
 type Order = Row & Archive & {
+  channel?: string;
+  paymentMode?: string;
+  dispatch?: { automatic?: boolean; state: string; sentServices?: string[] };
   vehicleUse?: VehicleUse;
+  colour?: string;
+  permitEvidenceVersion?: number;
+  requests?: Record<string, string>;
+  report?: Report;
+  history?: { action?: string; staffName?: string; note?: string; at: string; assignments?: Verification['assignments'] }[];
+  fulfillmentRevision?: number;
   address: string; paidAt?: string; paystackTransactionId?: string; documentsCreatedAt?: string;
-  insurance?: { kind: string }; documents: StaffDocument[];
+  insurance?: { kind: string; vehicleValue?: number }; documents: StaffDocument[];
   uploads: { id: string; name: string; documentType?: UploadKind; serviceId?: UploadServiceId }[];
   refund?: { status: string; reference: string; amountKobo: number };
   aiReview?: {
@@ -56,7 +73,7 @@ type RenewalReport = {
     expiryDate: string | null; daysRemaining: number | null }[];
   page: number; pageSize: number; total: number; refreshedAt: string;
 };
-type Tab = 'overview' | 'orders' | 'corporate' | 'renewals' | 'enquiries' | 'notifications' | 'agent' | 'staff';
+type Tab = 'communications' | 'vendors' | 'overview' | 'orders' | 'corporate' | 'renewals' | 'enquiries' | 'notifications' | 'agent' | 'staff';
 type Filters = { segment: 'b2c' | 'b2b'; from: string; to: string; view: OrderView; q: string; page: number };
 
 const metricStyles: Record<OrderView, { icon: LucideIcon; tone?: string }> = {
@@ -66,6 +83,10 @@ const metricStyles: Record<OrderView, { icon: LucideIcon; tone?: string }> = {
   processing: { icon: PackageCheck },
   completed: { icon: ClipboardCheck, tone: 'success' },
   cancelled: { icon: Ban, tone: 'danger' },
+  verification: { icon: ShieldCheck, tone: 'warning' },
+  held: { icon: Ban, tone: 'danger' },
+  approved: { icon: CheckCircle2, tone: 'success' },
+  finalReview: { icon: ClipboardCheck, tone: 'warning' },
   qaExceptions: { icon: ShieldAlert, tone: 'danger' }
 };
 const renewalMetrics = [
@@ -79,7 +100,7 @@ const assessmentStatus = {
   failed: 'Agent run failed', stale: 'Order changed during review'
 };
 const assessmentEvents: Record<string, string> = {
-  order_received: 'Test order received', payment_verified: 'Test payment verified', assessment_queued: 'Assessment queued',
+  order_received: 'Order received', payment_verified: 'Payment verified', assessment_queued: 'Assessment queued',
   agent_started: 'Master Operations Agent started', assessment_ready: 'Assessment ready for staff review',
   test_email_queued: 'Test email queued', staff_accept: 'Staff accepted the recommendation', staff_dismiss: 'Staff dismissed the recommendation',
   agent_acknowledged_decision: 'Agent acknowledged the staff decision', agent_failed: 'Agent run failed',
@@ -87,7 +108,7 @@ const assessmentEvents: Record<string, string> = {
 };
 
 function documentTypeName(id?: string) {
-  return id === 'insurance' ? 'Motor vehicle insurance' : services.find(service => service.id === id)?.name ?? 'Unclassified';
+  return id === 'insurance' ? 'Motor vehicle insurance' : vendorServices.find(service => service.id === id)?.name ?? 'Unclassified';
 }
 
 async function api<T>(path: string, options?: RequestInit): Promise<T> {
@@ -202,6 +223,8 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
   const held = order.status === 'cancelled' || refundPausesFulfillment(order.refund, order.total);
   const documentTypes = [...(order.services ?? []), ...(order.insurance ? ['insurance'] : [])];
   const aiReview = can('agent:sandbox') && order.aiReview;
+  const canRunReview = !held && order.verification?.state !== 'approved' && order.correction?.state !== 'requested';
+  const decisions = order.history?.filter(entry => ['order_vendor_approved', 'order_held', 'vendor_changed', 'correction_requested', 'correction_submitted'].includes(entry.action ?? ''));
   const previewFiles: PreviewDocument[] = [
     ...order.uploads.map(({ id, name }) => ({ id, name, kind: 'upload' as const })),
     ...order.documents.map(({ id, name }) => ({ id, name, kind: 'output' as const }))
@@ -225,7 +248,8 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
     <div className="admin-order-summary">
       <div>
         <p>{order.name} · {order.email} · {order.phone}</p>
-        <p>{order.make} · {order.plate}{order.vehicleUse && ` · ${order.vehicleUse}`}</p>
+        <p>{order.make}{order.colour && ' · ' + order.colour} · {order.plate}{order.vehicleType && ' · ' + order.vehicleType}{order.vehicleUse && ` · ${order.vehicleUse}`}</p>
+        <p>{order.insurance?.vehicleValue ? 'Declared value · ' + money(order.insurance.vehicleValue) : null}</p>
         <p>{order.delivery === 'delivery' ? order.address : order.insurance && !order.services?.length ? 'Digital insurance' : 'Collection'}</p>
       </div>
       <div className="admin-order-payment">
@@ -235,6 +259,20 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       </div>
     </div>
     <ArchiveStatus record={order} />
+    {order.requests && Object.entries(order.requests).map(([id, kind]) => <p key={id}>{services.find(item => item.id === id)?.name ?? 'Insurance'} · {kind}</p>)}
+    {order.correction && <p className="info-box">{order.correction.state === 'requested' ? 'Awaiting customer correction' : 'Correction submitted for review'} · {order.correction.note}</p>}
+    {(can('orders:approve') || can('orders:write')) && !held && paid && order.permitEvidenceVersion === 4 && ['paid','processing'].includes(order.status) && !order.documentsCreatedAt && !order.documents.length &&
+      <details className="admin-file">
+        <summary>Request a customer correction</summary>
+        <form className="stacked-form" onSubmit={event => {
+          event.preventDefault();
+          void action('correction', { note: new FormData(event.currentTarget).get('note') });
+        }}>
+          <label>What should the customer correct?<ValidatedTextarea required name="note" minLength={5} maxLength={500} defaultValue={order.correction?.note} /></label>
+          <p>Fulfilment pauses until the customer responds. A new link replaces the previous one and expires in 48 hours.</p>
+          <button className="button button-small" disabled={busy}>Email correction link</button>
+        </form>
+      </details>}
     {error && <p className="form-error" role="alert">{error}</p>}
     {aiReview && <section className="admin-file">
       <h3>AI assessment</h3>
@@ -248,11 +286,11 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       {aiReview.acknowledgement && <p>{aiReview.acknowledgement}</p>}
       <div className="admin-filters">
         <button type="button" className="admin-control" disabled={busy} onClick={() => void onChange(order).catch(() => setError('Could not refresh this order.'))}>Refresh assessment</button>
-        {aiReview.state === 'awaiting_review' && !held && <>
+        {aiReview.state === 'awaiting_review' && canRunReview && <>
           <button type="button" className="admin-control" disabled={busy} onClick={() => void action('agent-review', { runId: aiReview.runId, decision: 'accept' })}>Accept recommendation</button>
           <button type="button" className="admin-control" disabled={busy} onClick={() => void action('agent-review', { runId: aiReview.runId, decision: 'dismiss' })}>Dismiss recommendation</button>
         </>}
-        {!held && aiReview.attempts < 4 && (['queued', 'followup_queued', 'failed', 'stale'].includes(aiReview.state) ||
+        {canRunReview && aiReview.attempts < 4 && (['queued', 'followup_queued', 'failed', 'stale'].includes(aiReview.state) ||
           aiReview.state === 'running' && !!aiReview.lockUntil && Date.parse(aiReview.lockUntil) <= Date.now()) &&
           <button type="button" className="admin-control" disabled={busy} onClick={() => void action('agent-review', { runId: aiReview.runId, decision: 'retry' })}>Run pending assessment</button>}
       </div>
@@ -272,6 +310,22 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         <button type="button" className="admin-control admin-preview-button" aria-label={`Preview ${file.name}`} onClick={() => setPreviewIndex(index)}><Eye size={16} aria-hidden="true" />Preview</button>
       </li>)}</ul>
       : <EmptyState compact icon={FolderOpen} title="No files attached" />}
+    {(can('orders:approve') || can('orders:write')) && order.report && paid && !held && order.correction?.state !== 'requested' &&
+      ['paid', 'processing'].includes(order.status) && !order.documentsCreatedAt && !order.documents.length &&
+      <OrderVerification key={order.fulfillmentRevision ?? 0} report={order.report} revision={order.fulfillmentRevision ?? 0}
+        verification={order.verification} canApprove={can('orders:approve')} busy={busy} submit={data => void action('verification', data)} />}
+    {!!decisions?.length && <details className="admin-file">
+      <summary>Verification history</summary>
+      {decisions.map((entry, index) => <div className="verification-record" key={index}>
+        <strong>{entry.action?.replaceAll('_', ' ')} · {new Date(entry.at).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })} WAT</strong>
+        {entry.staffName && <span>{entry.staffName}</span>}
+        {entry.assignments?.map(item => <span key={item.service}>{documentTypeName(item.service)} · {item.vendorName}</span>)}
+        {entry.note && <p>{entry.note}</p>}
+      </div>)}
+    </details>}
+    {order.dispatch && <p className="info-box">{order.dispatch.automatic
+      ? `Vendor dispatch · ${order.dispatch.state} · ${order.dispatch.sentServices?.length ?? 0} of ${order.verification?.assignments.length ?? 0} accepted by WhatsApp`
+      : 'Automatic vendor messaging is off for this approval.'}</p>}
     <h3>Output documents</h3>
     {order.documents.map((file, index) => <section key={file.id} className="admin-file">
       <div className="admin-document-row admin-document-output">
@@ -279,25 +333,33 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         <div><button type="button" className="admin-document-link" onClick={() => setPreviewIndex(order.uploads.length + index)}>{file.name}</button></div>
         <button type="button" className="admin-control admin-preview-button" aria-label={`Preview ${file.name}`} onClick={() => setPreviewIndex(order.uploads.length + index)}><Eye size={16} aria-hidden="true" />Preview</button>
       </div>
+      {file.vendor && <p>{file.vendor.vendorName} · {documentTypeName(file.vendor.service)} · Version {file.vendor.version} · Private Drive archive</p>}
+      {file.service && <p>{documentTypeName(file.service)}</p>}
       <p>{file.release ? 'Released to verified recipient' : file.review?.state === 'approved' ? 'Approved · awaiting release' : file.review?.state === 'rejected' ? 'Rejected · correction needed' : 'Awaiting QA'}</p>
       {file.release && <p className="admin-source">{file.renewal?.state === 'superseded' ? 'Superseded version' :
         file.renewal?.state === 'no-expiry' ? 'No expiry applies' : file.renewal?.expiryDate ? 'Verified expiry · ' + file.renewal.expiryDate : 'Expiry unverified'}</p>}
       {file.review?.note && <p className="admin-source">{file.review.note}</p>}
-      {!held && paid && !file.release && can('documents:review') && <form className="stacked-form" onSubmit={event => {
+      {!held && paid && !file.release && !(file.vendor && file.review?.state === 'rejected') && can('documents:review') && <form className="stacked-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        void action('documents', { documentId: file.id, action: data.get('decision'), note: data.get('note') });
+        void action('documents', { documentId: file.id, action: data.get('decision'), vehicleConfirmed: data.has('vehicleConfirmed'), note: data.get('note') });
       }}><label>Review decision<Dropdown name="decision"><option value="approve">Approve version</option><option value="reject">Request correction</option></Dropdown></label>
+        {file.vendor && <>
+          <label className="checkbox-label"><input type="checkbox" name="vehicleConfirmed" />I checked this version against the customer, plate, vehicle and requested service. Required for approval.</label>
+          <p>If you request a correction, the vendor will receive the review note. Keep it specific to this document.</p>
+        </>}
         <label>Review note<ValidatedInput name="note" required minLength={3} maxLength={500} /></label>
         <button className="button button-small" disabled={busy}>Save review</button>
       </form>}
       {!held && paid && !file.release && file.review?.state === 'approved' && can('documents:release') && <form className="stacked-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
-        void action('documents', { documentId: file.id, action: 'release', reviewId: file.review?.id, email: data.get('email'), recipientConfirmed: data.get('confirm') === 'on' });
+        void action('documents', { documentId: file.id, action: 'release', reviewId: file.review?.id, email: data.get('email'), phone: data.get('phone') ?? undefined, recipientConfirmed: data.get('confirm') === 'on' });
       }}><label>Verified email<ValidatedInput name="email" type="email" required /></label>
+        {(order.channel === 'both' || order.channel === 'whatsapp') && <label>Verified WhatsApp number<ValidatedInput name="phone" type="tel" required /></label>}
+        <p>{order.paymentMode === 'test' ? 'Test order · No customer message will be sent.' : 'Send via ' + (order.channel === 'both' ? 'email and WhatsApp' : order.channel ?? 'email')}</p>
         <label className="checkbox-label"><input name="confirm" type="checkbox" required /> I verified this recipient for the order.</label>
-        <button className="button button-small" disabled={busy}>Release this version and email recipient</button>
+        <button className="button button-small" disabled={busy}>Release this version</button>
       </form>}
       {!held && paid && file.release && file.review?.state === 'approved' && can('documents:review') && documentTypes.length > 0 &&
         <details className="admin-renewal-details"><summary>Record renewal details</summary>
@@ -322,7 +384,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         </details>}
     </section>)}
     {!order.documents.length && <EmptyState compact icon={FileText} title="No output documents yet" />}
-    {can('orders:write') && !held && paid && order.status !== 'completed' && <section className="admin-file">
+    {can('orders:write') && !held && paid && order.correction?.state !== 'requested' && (order.verification?.state === 'approved' || order.documentsCreatedAt || order.documents.length > 0) && order.status !== 'completed' && <section className="admin-file">
       <h3>Fulfilment</h3>
       {!order.documentsCreatedAt && !order.documents.length && <button className="text-link" type="button" disabled={busy} onClick={() => action('documents-created', {})}>Mark documents created</button>}
       <form className="stacked-form" onSubmit={event => { event.preventDefault(); void update('/orders', { method: 'PATCH', body: new FormData(event.currentTarget) }); }}>
@@ -331,6 +393,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
           {statuses.filter(status => !['paid', 'payment_pending'].includes(status) && (status !== 'out_for_delivery' || order.delivery === 'delivery') &&
             (status !== 'ready_for_collection' || order.delivery === 'collection' && !(order.insurance && !order.services?.length))).map(status => <option key={status} value={status}>{statusLabels[status]}</option>)}
         </Dropdown></label>
+        {order.verification?.assignments.length && <label>Service for manual upload<Dropdown name="service">{order.verification.assignments.map(item => <option key={item.service} value={item.service}>{documentTypeName(item.service)}</option>)}</Dropdown></label>}
         <label>Attach a version for QA<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" /></label>
         <button className="button button-small" disabled={busy}>Save fulfilment update</button>
       </form>
@@ -486,6 +549,30 @@ export default function Admin() {
     return () => controller.abort();
   }, [session, tab, filters.segment, revision, renewalBand, renewalPage]);
 
+  useEffect(() => {
+    if (!session?.permissions.includes('orders:read')) return;
+    const controller = new AbortController();
+    const openLinkedOrder = () => {
+      const reference = new URLSearchParams(location.hash.slice(1)).get('order');
+      if (!reference || !/^SW-[A-F0-9]{16}$/.test(reference)) return;
+      setTab('orders');
+      setFilters(previous => ({ ...previous, segment: 'b2c', view: 'all', page: 1 }));
+      void api<Order[]>('/orders?reference=' + encodeURIComponent(reference), { signal: controller.signal })
+        .then(([order]) => {
+          if (controller.signal.aborted) return;
+          if (!order) throw new Error('Order not found.');
+          setActive(order);
+          history.replaceState(null, '', location.pathname + location.search);
+        }).catch(error => { if (!controller.signal.aborted) setError(error.message); });
+    };
+    openLinkedOrder();
+    window.addEventListener('hashchange', openLinkedOrder);
+    return () => {
+      controller.abort();
+      window.removeEventListener('hashchange', openLinkedOrder);
+    };
+  }, [session]);
+
   function showRenewals(band: RenewalBand) {
     setRenewalBand(band);
     setRenewalPage(1);
@@ -538,6 +625,8 @@ export default function Admin() {
   const tabs: { key: Tab; label: string; icon: LucideIcon; visible: boolean }[] = [
     { key: 'overview', label: 'Overview', icon: LayoutDashboard, visible: true },
     { key: 'orders', label: 'B2C operations', icon: Receipt, visible: !!allowed('orders:read') },
+    { key: 'communications', label: 'Communications', icon: MessageSquareText, visible: !!(allowed('orders:approve') || allowed('orders:write')) },
+    { key: 'vendors', label: 'Vendors', icon: Building2, visible: !!allowed('vendors:manage') },
     { key: 'corporate', label: 'B2B operations', icon: Building2, visible: !!allowed('orders:read') },
     { key: 'renewals', label: 'Renewals', icon: CalendarClock, visible: !!allowed('orders:read') },
     { key: 'enquiries', label: 'Enquiries', icon: MessageSquareText, visible: !!allowed('enquiries') },
@@ -625,7 +714,6 @@ export default function Admin() {
                   <strong>{renewals?.counts[band] ?? '—'}</strong><span className="admin-metric-label">{label}</span>
                   <small>{renewalsError ? 'Could not load' : band === 'upcoming' ? 'Next 30 days' : 'Before today'}</small>
                 </button>)}
-              <div className="admin-metric admin-metric-unavailable"><span className="admin-icon"><ShieldCheck size={20} aria-hidden="true" /></span><span className="admin-metric-label">Approvals awaiting action</span><small>Source unavailable</small></div>
             </div>)}
             {tab === 'orders' && filters.segment === 'b2c' && <>
               <form className="admin-filters admin-filter-bar admin-order-search" onSubmit={event => { event.preventDefault(); changeFilters({ q: search }); }}>
@@ -637,7 +725,8 @@ export default function Admin() {
                 <tbody>{dashboard.orders.map(row => <tr key={row._id}><td><b>{row.reference}</b><small>{row.name} · {row.email}</small><small>Contact unverified</small></td>
                   <td>{row.make} · {row.plate}<small>{row.services?.map(id => services.find(service => service.id === id)?.name ?? id).join(', ') || 'Insurance'}</small></td>
                   <td><strong className="admin-amount">{money(row.total, true)}</strong><small>{row.paymentVerified ? 'Payment verified' : 'Payment unverified'}</small></td>
-                  <td><span className="admin-status" data-tone={orderStatusTone(row.status, row.paymentVerified)}>{orderStatus(row.status, row.paymentVerified)}</span></td>
+                  <td><span className="admin-status" data-tone={orderStatusTone(row.status, row.paymentVerified)}>{orderStatus(row.status, row.paymentVerified)}</span>
+                    {row.paymentVerified && !row.documentsCreated && ['paid','processing'].includes(row.status) && <small>{row.correction?.state === 'requested' ? 'Awaiting correction' : row.verification?.state === 'held' ? 'On hold' : row.verification?.state === 'approved' ? 'Vendor assignments approved' : 'Awaiting verification'}</small>}</td>
                   <td>{row.documentsCreated ? 'Documents created' : 'Awaiting documents'}<small>{row.delivery}</small></td>
                   <td><button className="admin-control" type="button" aria-label={'Open order ' + row.reference} disabled={busy} onClick={() => perform(() => openOrder(row.reference))}>Open <ArrowRight size={14} aria-hidden="true" /></button></td>
                 </tr>)}</tbody></table></div>
@@ -651,6 +740,8 @@ export default function Admin() {
               </div>}
             </>}
           </>}
+          {tab === 'communications' && (allowed('orders:approve') || allowed('orders:write')) && <Communications key={revision} open={reference => void perform(() => openOrder(reference))} />}
+          {tab === 'vendors' && allowed('vendors:manage') && <VendorManagement key={revision} />}
           {tab === 'corporate' && allowed('staff') && <CorporateAccountsAdmin />}
           {corporateView && allowed('orders:read') && <CorporateRegister onViewRetail={() => { changeFilters({ segment: 'b2c', view: 'all' }); setTab('orders'); }} />}
           {tab === 'renewals' && allowed('orders:read') && <>

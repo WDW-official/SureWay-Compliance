@@ -144,24 +144,38 @@ export function isPermit(id: string): id is PermitId {
   return permitIds.some(permit => permit === id);
 }
 export const requestKinds = ['new', 'renewal'] as const;
-export type RequestKinds = Partial<Record<PermitId, typeof requestKinds[number]>>;
-export const uploadKinds = ['vehicle-licence', 'proof-of-ownership', 'other'] as const;
+export type RequestKinds = Partial<Record<PermitId | 'insurance', typeof requestKinds[number]>>;
+export const uploadKinds = ['vehicle-licence', 'proof-of-ownership', 'previous-third-party', 'previous-comprehensive', 'previous-speed-limiter', 'other'] as const;
 export type UploadKind = typeof uploadKinds[number];
 export const uploadKindLabels: Record<UploadKind, string> = {
   'vehicle-licence': 'Vehicle licence',
   'proof-of-ownership': 'Proof of ownership',
+  'previous-third-party': 'Previous third-party insurance certificate',
+  'previous-comprehensive': 'Previous comprehensive insurance certificate',
+  'previous-speed-limiter': 'Previous speed limiter certificate',
   other: 'Other document'
 };
 
-export const permitEvidenceVersion = 3;
-export const permitUploadGuidance = 'New applications require Proof of Ownership. Renewals require a Vehicle Licence.';
+export const permitEvidenceVersion = 4;
+export function uploadGuidance(id: string) {
+  if (id === 'heavy-duty-permit') return '';
+  if (id === 'vehicle-licence') return 'Upload the previous vehicle licence, even if expired.';
+  if (id === 'speed-limiter') return 'Vehicle licence required. For renewals, also upload the previous speed limiter certificate.';
+  return 'Vehicle licence required.';
+}
 export const uploadServiceIds = [...services.map(service => service.id), 'insurance'] as const;
 export type UploadServiceId = typeof uploadServiceIds[number];
 
-export function requiredPermitUploads(ids: readonly string[], requests: RequestKinds, version = permitEvidenceVersion) {
+export function requiredPermitUploads(ids: readonly string[], requests: RequestKinds, version = permitEvidenceVersion, insurance?: Insurance) {
   const permits = permitIds.filter(id => ids.includes(id) && (id !== 'speed-limiter' || version >= 3));
   const kinds: UploadKind[] = [];
-  if (version < 3) {
+  if (version >= 4) {
+    if (insurance || ids.some(id => id !== 'heavy-duty-permit')) kinds.push('vehicle-licence');
+    if (insurance && requests.insurance === 'renewal') {
+      kinds.push(insurance.kind === 'third-party' ? 'previous-third-party' : 'previous-comprehensive');
+    }
+    if (permits.includes('speed-limiter') && requests['speed-limiter'] === 'renewal') kinds.push('previous-speed-limiter');
+  } else if (version < 3) {
     // Earlier orders accepted either document for renewal-only requests.
     if (permits.some(id => requests[id] === 'new')) kinds.push(version === 1 ? 'vehicle-licence' : 'proof-of-ownership');
     else kinds.push('proof-of-ownership', 'vehicle-licence');
@@ -174,9 +188,7 @@ export function requiredPermitUploads(ids: readonly string[], requests: RequestK
 
 export function missingPermitUpload(kinds: readonly UploadKind[], uploads: readonly { documentType: UploadKind }[]) {
   const missing = kinds.find(kind => !uploads.some(file => file.documentType === kind));
-  if (missing === 'vehicle-licence') return 'Upload your vehicle licence to renew.';
-  if (missing === 'proof-of-ownership') return 'Upload proof of ownership for this vehicle.';
-  return '';
+  return missing ? `Upload your ${uploadKindLabels[missing].toLowerCase()}.` : '';
 }
 
 export const money = (amount: number, decimals = false) => new Intl.NumberFormat('en-NG', {

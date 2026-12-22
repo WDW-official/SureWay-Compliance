@@ -28,7 +28,13 @@ export async function db() {
     key: 1
   }, {
     unique: true
-  }), ...['orders', 'enquiries'].map(name => database.collection(name).createIndex({ submissionState: 1, submissionLockedUntil: 1, createdAt: 1 }))]).catch(e => {
+  }), database.collection('notification_jobs').createIndex({ messageId: 1 }),
+  database.collection('notification_jobs').createIndex({ 'task.reference': 1 }),
+  database.collection('notification_jobs').createIndex({ followUpHandledAt: 1, followUpAt: 1 }, { sparse: true }),
+  database.collection('whatsapp_events').createIndex({ reference: 1, state: 1 }),
+  database.collection('whatsapp_events').createIndex({ type: 1, state: 1, createdAt: 1 }),
+  database.collection('orders').createIndex({ outboundPending: 1 }),
+  ...['orders', 'enquiries'].map(name => database.collection(name).createIndex({ submissionState: 1, submissionLockedUntil: 1, createdAt: 1 }))]).catch(e => {
     indexReady = undefined;
     throw e;
   });

@@ -18,7 +18,8 @@ export const orderSchema = z.object({
       vehicleValue: z.number().refine(validVehicleValue, 'Enter a valid vehicle value for comprehensive insurance.')
     })
   ]).optional(),
-  requests: z.object({ cmr: z.enum(requestKinds).optional(), tint: z.enum(requestKinds).optional(), 'speed-limiter': z.enum(requestKinds).optional() }).default({}),
+  requests: z.object({ insurance: z.enum(requestKinds).optional(), cmr: z.enum(requestKinds).optional(), tint: z.enum(requestKinds).optional(), 'speed-limiter': z.enum(requestKinds).optional() }).default({}),
+  colour: z.string().trim().min(2).max(50),
   make: z.string().trim().min(2).max(100),
   plate: z.string().trim().min(3).max(30),
   delivery: z.enum(['delivery', 'collection']),
@@ -46,14 +47,19 @@ export const orderSchema = z.object({
   if (order.services.length && order.delivery === 'delivery' && order.address.length < 10) {
     issue('address', 'Enter a Lagos delivery address');
   }
-  const { permits, kinds } = requiredPermitUploads(order.services, order.requests);
+  const { permits, kinds } = requiredPermitUploads(order.services, order.requests, undefined, order.insurance);
   if (order.uploads.some(file => file.serviceId && (file.documentType !== 'other' ||
     (file.serviceId === 'insurance' ? !order.insurance : !order.services.includes(file.serviceId))))) {
     issue('uploads', 'Attach supporting documents to a service in this order.');
   }
-  if (permits.some(id => !order.requests[id])) {
+  const typed = order.uploads.filter(file => file.documentType !== 'other');
+  if (typed.some(file => !kinds.includes(file.documentType)) || new Set(typed.map(file => file.documentType)).size !== typed.length) {
+    issue('uploads', 'Use each required upload slot once.');
+  }
+  if (new Set(order.uploads.map(file => file.token)).size !== order.uploads.length) issue('uploads', 'Upload each document only once.');
+  if (permits.some(id => !order.requests[id]) || (order.insurance && !order.requests.insurance)) {
     issue('requests', 'Select new or renewal for each application.');
-  } else if (permits.length) {
+  } else if (kinds.length) {
     const missing = missingPermitUpload(kinds, order.uploads);
     if (missing) {
       issue('uploads', missing);

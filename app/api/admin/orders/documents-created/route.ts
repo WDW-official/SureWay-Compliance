@@ -1,3 +1,4 @@
+import { mayFulfil } from '@/lib/order-verification';
 import { requireStaff } from '@/lib/staff';
 import { cancellableStatuses } from '@/lib/cancellation';
 import { retailOrders } from '@/lib/admin-orders';
@@ -11,9 +12,14 @@ export async function POST(request: Request) {
     if (typeof reference !== 'string') return Response.json({ error: 'Enter a valid order reference.' }, { status: 400 });
 
     const now = new Date();
-    const orders = (await db()).collection('orders');
+    const database = await db();
+    const orders = database.collection('orders');
+    const current = await orders.findOne({ ...retailOrders, reference });
+    if (!current || !await mayFulfil(database, current)) {
+      return Response.json({ error: 'Current order and vendor approval is required.' }, { status: 409 });
+    }
     const order = await orders.findOneAndUpdate(
-      { ...retailOrders, reference, status: { $in: cancellableStatuses.filter(status => status !== 'payment_pending') },
+      { _id: current._id, fulfillmentRevision: current.fulfillmentRevision ?? null, 'correction.state': { $ne: 'requested' }, status: { $in: cancellableStatuses.filter(status => status !== 'payment_pending') },
         paidAt: { $type: 'date' }, paystackTransactionId: { $type: 'string', $ne: '' }, documentsCreatedAt: null },
       { $set: { documentsCreatedAt: now, documentsCreatedBy: staff.id, updatedAt: now }, $inc: { fulfillmentRevision: 1 } },
       { returnDocument: 'after' }

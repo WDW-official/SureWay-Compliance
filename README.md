@@ -21,14 +21,21 @@ Without the required configuration, the customer website runs in **clearly label
 ## Customer experience
 
 - Choose a vehicle type and select from vehicle licence, roadworthiness, proof of ownership, Hackney permit, tint permit, speed limiter and Central Motor Registry.
-- Tint permit, CMR and speed limiter renewals require a vehicle licence. One upload covers all renewals for the same vehicle. New CMR and tint applications require proof of ownership.
+- Matrix V1.1 uses evidence version 4 for new retail orders. Upload one vehicle licence for all nine listed services, including standalone insurance. For a licence renewal use the previous licence. New CMR and tint requests also use the licence. Heavy Duty Permit alone is outside the matrix.
+- Choose new or renewal for CMR, tint, speed limiter and insurance. Renewals of speed limiter and either insurance type require their matching previous certificates. A first-time applicant supplies the vehicle licence only. Historical orders retain their original evidence rules.
 - Filter by category and search on mobile.
 - See document fees, service charges, 7.5% VAT on service charges and delivery separately.
 - Choose Lagos delivery for ₦5,000 or free collection.
-- Supply contact/vehicle details and optionally upload existing PDF, JPG or PNG documents.
+- Supply contact details, make and model, colour and plate number. Attach PDF, JPG or PNG files up to 10 MB each, with a maximum of ten per order.
 - Review the full order and proceed to hosted Paystack checkout.
 - Track an order by random reference and matching email. Completed documents have expiring authenticated Cloudinary download links.
 - Request new registration, fleet service, or support through a short enquiry form.
+
+## Customer corrections
+
+Staff with order write access can request corrections on paid version 4 retail orders before output documents are created. Use **Request a customer correction** in the order dialog. The existing email queue sends a private link based on APP_URL. Each link expires after 48 hours and can be submitted once. Sending another link invalidates the previous one. Fulfilment pauses while the request is outstanding, including after expiry.
+
+Customers can correct name, phone, make/model, colour, plate, delivery address and required uploads. Email, service choices, vehicle classification, pricing and payment stay fixed. Submission resumes review under the original reference and queues an updated archive. Existing uploads are retained unless replaced.
 
 ## Staff experience
 
@@ -42,9 +49,38 @@ The super-admin **AI Operations Centre** includes a sandbox for the Master Opera
 
 **Test live Google Drive connection** is enabled by default when the hosted agent and its vault are configured. Set `OPENAI_AGENT_VAULT_ID` to the existing OpenAI vault holding the saved agent’s `googledrive_v3` credential. Set `OPENAI_DRIVE_TEST_ENABLED=false` to disable the test. The test opens a short-lived session with `get_file_metadata` and `search_files`, then displays the folder and its direct children from the recorded tool results. An approval request stops the test. The app logs the result status and item count and requests session deletion after the run.
 
-In **Live** mode, super admins can ask about one retail order by reference or the last 30 Lagos calendar days of retail orders, ask about the configured Google Drive folder’s file metadata, or request a draft. Drafts are displayed for staff review. A request to queue AI review for an eligible paid order produces a short-lived confirmation. The server rechecks the order and staff permission before queuing, and the existing order review workflow processes it.
+### Phase 8 · Master Agent operations
 
-Operations staff attach output files for QA while an order is in processing. QA records a decision on each version. Management can then release an approved version after checking the recipient email. Release makes the file visible in customer tracking and queues an email for a live order. Unreviewed legacy attachments require review before they reappear in tracking. Previously sent signed links expire independently. Paystack verification controls payment confirmation.
+Open **Admin → AI Operations Centre → Live** as a super admin. Select **Retail orders** and include one order reference. The server supplies order facts, payment and refund records, service requirements, current service prices, eligible vendors, dispatch, archive, QA and delivery status. It limits the context to 30 candidate vendors, 60 recent delivery jobs and 20 failed attachment events per order. Without a reference the agent can summarise the last 30 Lagos calendar days, including outstanding corrections, pending archives, QA work, failed jobs and conversations needing staff review.
+
+Examples using a placeholder reference
+
+- “What is holding up SW-0123456789ABCDEF?”
+- “Which vendors support the services on SW-0123456789ABCDEF?”
+- “Request the missing documents for SW-0123456789ABCDEF.”
+- “Dispatch the approved services for SW-0123456789ABCDEF.”
+- “Remind the overdue tint vendor for SW-0123456789ABCDEF.”
+- “Retry the failed private vendor upload for SW-0123456789ABCDEF.”
+- “Retry the failed customer delivery for SW-0123456789ABCDEF.”
+
+The backend offers only eligible actions. The hosted agent can select one for confirmation. The super admin checks the action and reference before confirming within five minutes. The server rechecks permissions, the order and target when confirmed. Approval, QA, release and refunds remain staff decisions. The agent cannot supply arbitrary recipients, URLs, file IDs or outbound text. Drafts stay in the workspace. Queue acceptance does not guarantee delivery.
+
+The agent can request a fresh AI review, email a correction link for missing required fields, queue a previously approved manual dispatch when vendor dispatch is enabled, request a single overdue reminder or retry a failed delivery. Check for previous manual contact before confirming a dispatch. Drive recovery can restart an exhausted customer submission archive after the worker lease expires or retry a failed matched vendor attachment through normal private storage checks. The separate Drive metadata connection stays read-only.
+
+**Optional automation** uses the existing authenticated notifications job. Both settings default to false. Verify the WhatsApp webhook, provider templates and job schedule with controlled recipients before enabling either setting.
+
+- `SUREWAY_AUTO_REMINDERS=true` requires vendor dispatch. New vendor requests and corrections get a deadline based on the assigned vendor's turnaround in 24-hour days from sending. The worker queues at most one follow-up per request. It rechecks the assignment and stops if the file has arrived. Existing jobs without deadlines are excluded.
+- `SUREWAY_WHATSAPP_REPLIES=true` enables customer status and upload requirement replies using the customer template. Send “STATUS SW-0123456789ABCDEF” or “REQUIREMENTS SW-0123456789ABCDEF” from the number on an eligible paid live order with WhatsApp delivery selected. Exact commands are handled locally. For other supported phrases the hosted agent receives limited vocabulary without the reference and selects an intent. The backend composes the answer. Replies expire after one hour and are limited to one per sender per 15-minute time slot. The worker handles one incoming support question per invocation. Unsupported or unmatched requests go to **Communications** for staff follow-up. Raw free-form text is excluded from storage.
+
+### Verification and vendor approval
+
+Management and super-admins register vendors in **Vendors** with a unique international WhatsApp number, supported services and turnaround. In **Overview → Awaiting verification**, open a paid retail order to preview its files and compare the application with the review. Each service, including the specific insurance type, needs an active vendor. The same vendor can handle multiple services. Approval records the staff member, timestamp, application fingerprint, checklist, notes, vendor names and revisions in the order history. With automatic dispatch enabled, each new live approval queues a separate WhatsApp request per assigned service. Otherwise staff handle the handoff manually.
+
+Operations and approvers can hold orders or request corrections on eligible applications. Holds, corrections and changes to vendor details revoke pending approval. Management or a super-admin must repeat the checks and approve before staff begin fulfilment. The server rechecks the application and vendor versions at that point. Orders with output documents already created continue through the existing QA and release process.
+
+A matching preliminary report is advisory. Unreadable or inconsistent evidence requires correction. If file review is unavailable or inconclusive, the approver must record a manual check. Accepting an agent recommendation does not grant approval.
+
+Operations staff can also attach output files manually during processing. For vendor returns, QA must check the customer, vehicle and service against the preview. Rejecting a vendor version sends the review note to the assigned vendor, so keep it suitable for external use. A replacement requires a new review. Management releases the exact approved version after checking the email and, for WhatsApp delivery, the phone number. Tracking shows released versions. Live orders queue delivery by the customer's chosen channel. Previously sent signed links expire independently.
 
 The retail **Renewals** register uses approved, released B2C document versions. Staff with QA rights can open the source order and use **Record renewal details** to verify an expiry date or mark a document as superseded or non-expiring. Missing dates appear under **Unknown expiry**. The overview counts dates from today through day 30 in Africa/Lagos and excludes test orders.
 
@@ -64,7 +100,7 @@ One-time Google account setup:
 4. Create a destination folder and set `GOOGLE_DRIVE_FOLDER_ID` to the ID in its URL. The authorized account needs permission to add files and share submission folders with customers there.
 5. Configure Resend and the Meta WhatsApp utility template below. Schedule the authenticated job every minute on a host supporting 300-second invocations. Submission consent covers Drive storage and transactional email/WhatsApp updates.
 
-The worker processes one submission per invocation, alternating priority between orders and enquiries. Large archives can continue across invocations with per-file checkpoints. Drive failures retry after a 15-minute lease delay, up to ten failures. Email and WhatsApp retry independently. Drive files use stable app properties so retries can reuse files after a partial archive; rare ambiguous network failures may still cause duplicates. After ten failures, staff must investigate the displayed error; an operator can reset `submissionAttempts` to `0` and unset `submissionLockedUntil` on the affected record. Existing submissions without a work marker are not backfilled. Uploads follow Google's [resumable upload protocol](https://developers.google.com/workspace/drive/api/guides/manage-uploads).
+The worker processes one submission per invocation, alternating priority between orders and enquiries. Large archives can continue across invocations with per-file checkpoints. Drive failures retry after a 15-minute lease delay, up to ten failures. Email and WhatsApp retry independently. Drive files use stable app properties so retries can reuse files after a partial archive; rare ambiguous network failures may still cause duplicates. After ten failures, staff must investigate the displayed error; super admins can request an archive retry through the live agent for eligible paid orders. Existing submissions without a work marker are not backfilled. Uploads follow Google's [resumable upload protocol](https://developers.google.com/workspace/drive/api/guides/manage-uploads).
 
 ## Production setup
 
@@ -79,12 +115,16 @@ The worker processes one submission per invocation, alternating priority between
 9. Configure Google Drive using the setup above.
 10. **Confirm pricing before launch.** `lib/catalog.ts` uses the supplied vehicle-specific rates, ₦5,000 Lagos delivery, and two insurance options. Pickup uses the bus, truck and van rates for its available services. Heavy Duty Permit is available for buses, trucks and vans. Trucks are commercial only. Third-party insurance costs ₦15,000 for private vehicles and ₦20,000 for commercial vehicles. Comprehensive cover costs 5% of vehicle value. Both options incur a ₦3,500 service charge. VAT is calculated on document and insurance service charges, and insurance-only orders have no delivery fee. Confirm these assumptions, permit eligibility, and the insurance fulfillment process before configuring the production Paystack key. Registration and unlisted vehicle types use the enquiry flow for quotes.
 
-### Optional WhatsApp webhook
+### WhatsApp webhook and vendor dispatch
 
 1. Generate a verify token with `openssl rand -hex 32` and save it as `WHATSAPP_VERIFY_TOKEN` in the host's secret manager. Save your Meta app's **App Secret** as `WHATSAPP_APP_SECRET` to authenticate event notifications.
 2. Deploy the app with those settings. In Meta's **Configure Webhooks** screen, enter your public HTTPS `APP_URL` with `/api/whatsapp/webhook` appended as the **Callback URL**. Enter the same `WHATSAPP_VERIFY_TOKEN` as the **Verify token** and click **Verify and save**.
 
-The endpoint acknowledges signed events. Incoming replies and delivery statuses are currently discarded. The existing WhatsApp notification flow sends via the Cloud API independently of the webhook.
+3. Subscribe to the **messages** webhook field. Configure `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, the customer template and a separate approved `WHATSAPP_VENDOR_TEMPLATE_NAME` using the same two text parameters and `WHATSAPP_TEMPLATE_LANGUAGE`. Signed events record delivery receipts and inbound media references. The worker uses [Meta's media retrieval flow](https://www.postman.com/meta/whatsapp-business-platform/request/ptjyi84/retrieve-media-url).
+4. Create a separate private Drive root for `GOOGLE_DRIVE_VENDOR_FOLDER_ID` outside all customer folders. Grant access only to individually named staff and the configured Drive account. Verify inherited permissions. The worker rejects broad sharing and access by the order email. Originals and corrections stay here. Authenticated Cloudinary copies support preview and delivery.
+5. Verify the scheduled notifications job, `TEAM_EMAIL`, email sender and provider settings in staging with controlled recipients. Only enable `SUREWAY_VENDOR_DISPATCH=true` in production after testing. Only new approvals of paid live orders made while enabled qualify for automatic dispatch. Enabling the flag does not backfill previous approvals.
+
+Vendors should reply directly to each service request from their registered number or include its exact `SW-R-…` code in the caption. Send one PDF, JPEG or PNG up to 10 MB per service. Combine comprehensive insurance policy and certificate in one PDF. Staff can review unmatched messages in **Communications**, check delivery status and retry failed jobs after resolving the cause. The worker alerts the team about new returns and failed or blocked deliveries. Provider acceptance alone does not confirm receipt.
 
 ### Service Documents and customer controls
 
@@ -130,7 +170,7 @@ The collection point, regulatory eligibility, processing timelines and delivery 
 
 Production reviews are enabled by default when live Paystack checkout and the hosted Master Operations Agent are configured. Set `OPENAI_B2C_LIVE_REVIEW_ENABLED=false` to pause live reviews. For synthetic orders, enable `OPENAI_B2C_PILOT_ENABLED=true` with Paystack test checkout and a saved OpenAI agent.
 
-The backend queues an assessment in the same MongoDB update that records the first verified payment. The standard assessment uses service categories, vehicle category, permit request types, declared upload types and the vehicle confirmation flag. If a live customer opts into document review at checkout, the first assessment also sends their contact details, the verified Paystack amount, currency, confirmation time and transaction identifiers, and copies of their supporting uploads. The Files API copies expire after one hour and the app requests deletion when the review finishes. Staff acknowledgements use the standard assessment data.
+The backend queues an assessment in the same MongoDB update that records the first verified payment. The standard assessment uses service categories, vehicle category, permit request types, declared upload types and the vehicle confirmation flag. If a live customer opts into document review at checkout, the first assessment also sends their contact details, vehicle and insurance information covered by their consent, the verified Paystack amount, currency, confirmation time and transaction identifiers, and copies of their supporting uploads. The Files API copies expire after one hour and the app requests deletion when the review finishes. Staff acknowledgements use the standard assessment data.
 
 In **Admin → B2C operations**, open the order and use **Refresh assessment** to see its progress. A Super Admin can accept or dismiss the recommendation. The decision is recorded before the agent acknowledges it. The timeline includes payment, assessment, review, and failure events. **Run pending assessment** recovers a queued, failed, stale or expired run within the attempt budget. Staff retain control of fulfilment and document release.
 

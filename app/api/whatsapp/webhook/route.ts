@@ -1,5 +1,6 @@
 import { createHmac } from 'node:crypto';
-import { equal } from '@/lib/server';
+import { parseEvents, recordEvents } from '@/lib/whatsapp-events';
+import { db, equal } from '@/lib/server';
 
 export async function GET(request: Request) {
   const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN;
@@ -26,9 +27,18 @@ export async function POST(request: Request) {
   const signature = request.headers.get('x-hub-signature-256');
   if (!signature) return new Response(null, { status: 401 });
 
+  if (Number(request.headers.get('content-length')) > 2_000_000) return new Response(null, { status: 413 });
   const body = Buffer.from(await request.arrayBuffer());
   const expected = 'sha256=' + createHmac('sha256', appSecret).update(body).digest('hex');
   if (!equal(expected, signature)) return new Response(null, { status: 401 });
 
-  return new Response(null, { status: 200 });
+  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  if (!phoneId) return new Response(null, { status: 503 });
+  try {
+    const events = parseEvents(JSON.parse(body.toString('utf8')), phoneId);
+    if (events.length) await recordEvents(await db(), events);
+    return new Response(null, { status: 200 });
+  } catch (error) {
+    return new Response(null, { status: error instanceof SyntaxError ? 400 : 503 });
+  }
 }

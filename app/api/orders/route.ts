@@ -34,6 +34,7 @@ export async function POST(request: Request) {
       ...data,
       customerType: 'b2c',
       permitEvidenceVersion,
+      reviewConsentVersion: 2,
       aiDocumentReviewConsent: paymentMode === 'live' && data.aiDocumentReviewConsent,
       uploads,
       delivery: data.services.length ? data.delivery : 'collection',

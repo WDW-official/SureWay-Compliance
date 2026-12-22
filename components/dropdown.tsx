@@ -28,6 +28,8 @@ export default function Dropdown({ children, value, defaultValue, onValueChange,
   const input = useRef<HTMLInputElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const open = useRef(false);
+  const [portal, setPortal] = useState<HTMLDialogElement | null>(null);
+  useEffect(() => { setPortal(trigger.current?.closest('dialog') ?? null); }, []);
   const errorId = useId();
   const [touched, setTouched] = useState(false);
 
@@ -73,7 +75,7 @@ export default function Dropdown({ children, value, defaultValue, onValueChange,
         <Select.Icon className="sw-dropdown-icon"><ChevronDown size={17} aria-hidden="true" /></Select.Icon>
       </Select.Trigger>
       {invalid && <span className="field-error" role="alert" id={errorId}>Choose an option.</span>}
-      <Select.Portal>
+      <Select.Portal container={portal ?? undefined}>
         <Select.Positioner className="sw-dropdown-position" align="start" sideOffset={6} alignItemWithTrigger={false} collisionPadding={10}>
           <Select.Popup className="sw-dropdown-popup">
             <Select.List className="sw-dropdown-list">

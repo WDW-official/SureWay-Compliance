@@ -1,9 +1,10 @@
+import { confirmOperation } from '@/lib/agent-tools';
 import { after } from 'next/server';
 import { z } from 'zod';
 import { processPaidReview } from '@/lib/b2c-agent-pilot';
 import { HostedAgentError } from '@/lib/openai-hosted-agent';
 import { askLiveOperations, confirmLiveOrderReview, liveQuestionSource } from '@/lib/openai-live-operations';
-import { failure, limit, sameOrigin } from '@/lib/server';
+import { db, failure, limit, sameOrigin } from '@/lib/server';
 import { requireStaff } from '@/lib/staff';
 
 export const maxDuration = 130;
@@ -11,7 +12,7 @@ const headers = { 'Cache-Control': 'no-store' };
 const input = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('ask'), source: liveQuestionSource,
     question: z.string().trim().min(1).max(800).refine(text => !/\bsk[-_][\w-]{12,}|[\w.%+-]+@[\w.-]+\.[A-Z]{2,}/i.test(text)) }),
-  z.strictObject({ action: z.literal('confirm-review'), token: z.string().min(1).max(2000) })
+  z.strictObject({ action: z.enum(['confirm-review', 'confirm-operation']), token: z.string().min(1).max(2000) })
 ]);
 
 export async function POST(request: Request) {
@@ -27,10 +28,15 @@ export async function POST(request: Request) {
     try {
       if (parsed.data.action === 'ask') {
         const result = await askLiveOperations(parsed.data.question, parsed.data.source, staff.id);
-        console.info('agent_live_question', { actor: staff.id, source: parsed.data.source, proposedReview: !!result.proposal });
+        console.info('agent_live_question', { actor: staff.id, source: parsed.data.source, proposedAction: !!result.proposal });
         return Response.json(result, { headers });
       }
       if (!staff.permissions.includes('orders:write')) return Response.json({ error: 'Forbidden' }, { status: 403, headers });
+      if (parsed.data.action === 'confirm-operation') {
+        const result = await confirmOperation(await db(), parsed.data.token, staff);
+        console.info('agent_operation_queued', { actor: staff.id, reference: result.reference, tool: result.tool });
+        return Response.json(result, { headers, status: 202 });
+      }
       const reference = await confirmLiveOrderReview(parsed.data.token, staff.id);
       after(async () => {
         try { await processPaidReview(reference); }

@@ -2,6 +2,22 @@
 export class DriveClient {
   constructor(private token: string, private request: typeof fetch = fetch) {}
 
+  async checkPrivateFolder(folder: string, customerEmail: string) {
+    const fields = 'id,mimeType,trashed,parents';
+    const details = await (await this.send(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folder)}?supportsAllDrives=true&fields=${fields}`)).json();
+    if (details.trashed || details.mimeType !== 'application/vnd.google-apps.folder') throw new Error('Invalid vendor folder');
+    let pageToken = '';
+    do {
+      const params = new URLSearchParams({ supportsAllDrives: 'true', fields: 'nextPageToken,permissions(type,emailAddress,deleted)', pageSize: '100', ...(pageToken && {pageToken}) });
+      const page = await (await this.send(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folder)}/permissions?${params}`)).json();
+      if (!Array.isArray(page.permissions) || page.permissions.some((p: {type: string; emailAddress?: string; deleted?: boolean}) =>
+        !p.deleted && (p.type !== 'user' || !p.emailAddress || p.emailAddress.toLowerCase() === customerEmail.toLowerCase()))) {
+        throw new Error('Vendor folder permissions require review');
+      }
+      pageToken = page.nextPageToken || '';
+    } while (pageToken);
+  }
+
   async shareWithReader(folder: string, email: string) {
     const url = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(folder)}/permissions`;
     let pageToken = '';

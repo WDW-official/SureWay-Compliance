@@ -21,7 +21,7 @@ import { ArrowRight, ArrowUpRight, Check, CheckCheck, ChevronDown, ChevronLeft, 
 import {
   services, vehicleTypes, vehicleUses, servicesForVehicle, calculatePricing, money, statusLabels,
   LAGOS_DELIVERY_FEE, THIRD_PARTY_PREMIUM, COMPREHENSIVE_PERCENT, canOrderOnline, INSURANCE_SERVICE_CHARGE, insuranceLabels,
-  isPermit, missingPermitUpload, requiredPermitUploads, permitUploadGuidance, uploadKindLabels, validVehicleValue,
+  isPermit, missingPermitUpload, requiredPermitUploads, uploadGuidance, uploadKindLabels, validVehicleValue,
   type Delivery, type VehicleType, type VehicleUse, type Insurance, type RequestKinds, type UploadKind, type UploadServiceId
 } from '@/lib/catalog';
 type Panel = 'checkout' | 'fleet' | 'registration' | 'support' | 'track' | null;
@@ -31,6 +31,7 @@ type Customer = {
   email: string;
   phone: string;
   make: string;
+  colour: string;
   plate: string;
   address: string;
   channel: string;
@@ -40,6 +41,7 @@ const initialCustomer: Customer = {
   email: '',
   phone: '',
   make: '',
+  colour: '',
   plate: '',
   address: '',
   channel: 'both'
@@ -110,6 +112,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const [requests, setRequests] = useState<RequestKinds>({});
   const [documentsBelongToVehicle, setDocumentsBelongToVehicle] = useState(false);
   const [pickerError, setPickerError] = useState<{ pickerId: string; message: string } | null>(null);
+  const [uploadProgress, setUploadProgress] = useState('');
   const uploadCache = useRef(new WeakMap<File, { token: string; expiresAt: number }>());
   const nextFileId = useRef(0);
   const pendingOrder = useRef<{ payload: string; reference: string; accessToken: string } | null>(null);
@@ -119,10 +122,11 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const hasDocuments = selected.length > 0;
   const needsDelivery = hasDocuments && delivery === 'delivery';
   const totals = calculatePricing(selected, delivery, vehicle, insurance, vehicleUse);
-  const { permits, kinds: requiredUploadKinds } = requiredPermitUploads(selected, requests);
+  const { permits, kinds: requiredUploadKinds } = requiredPermitUploads(selected, requests, undefined, insurance);
+  const applications = [...permits, ...(insurance ? ['insurance' as const] : [])];
   const serviceGroups = services.filter(service => selected.includes(service.id));
-  const activeUploads = files.filter(({ serviceId }) => serviceId === 'insurance'
-    ? Boolean(insurance) : serviceId ? selected.includes(serviceId) : permits.length > 0);
+  const activeUploads = files.filter(({ serviceId, documentType }) => serviceId === 'insurance'
+    ? Boolean(insurance) : serviceId ? selected.includes(serviceId) : requiredUploadKinds.includes(documentType));
   useEffect(() => {
     fetch('/api/config').then(r => r.ok ? r.json() : null).then(c => {
       if (c) {
@@ -215,11 +219,18 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   useEffect(() => {
     if (panel === 'checkout') closeRef.current?.closest('.modal')?.scrollTo(0, 0);
   }, [step, panel]);
+  function chooseInsurance(kind: Insurance['kind'] | '') {
+    setInsuranceKind(kind);
+    setRequests(previous => ({ ...previous, insurance: undefined }));
+    setFiles(previous => previous.filter(file => file.serviceId !== 'insurance' &&
+      file.documentType !== 'previous-third-party' && file.documentType !== 'previous-comprehensive'));
+    setDocumentsBelongToVehicle(false);
+  }
   function toggle(id: string) {
     setSelected(s => s.includes(id) ? s.filter(v => v !== id) : [...s, id]);
     if (selected.includes(id)) {
-      const removingLastPermit = permits.length === 1 && permits[0] === id;
-      setFiles(previous => previous.filter(({ serviceId }) => serviceId ? serviceId !== id : !removingLastPermit));
+      const remaining = requiredPermitUploads(selected.filter(item => item !== id), requests, undefined, insurance);
+      setFiles(previous => previous.filter(file => file.serviceId ? file.serviceId !== id : remaining.kinds.includes(file.documentType)));
       setDocumentsBelongToVehicle(false);
     }
     if (isPermit(id)) {
@@ -281,7 +292,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     open('checkout');
   }
   function field(key: keyof Customer, value: string) {
-    if ((key === 'plate' || key === 'make') && value !== customer[key]) {
+    if ((key === 'plate' || key === 'make' || key === 'colour') && value !== customer[key]) {
       setFiles([]);
       setDocumentsBelongToVehicle(false);
     }
@@ -291,8 +302,8 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     }));
   }
   function documentStepError() {
-    if (!permits.length) return '';
-    if (permits.some(id => !requests[id])) return 'Choose new or renewal for each application.';
+    if (!requiredUploadKinds.length) return '';
+    if (applications.some(id => !requests[id])) return 'Choose new or renewal for each application.';
     const missing = missingPermitUpload(requiredUploadKinds, activeUploads);
     if (missing) return missing;
     if (requiredUploadKinds.length && !documentsBelongToVehicle) return 'Confirm the uploaded documents belong to this vehicle.';
@@ -302,6 +313,11 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     const chosen = Array.from(input.files ?? []);
     input.value = '';
     if (!chosen.length) return;
+    if (chosen.some(file => activeUploads.some(upload => upload.documentType !== documentType &&
+      upload.file.name === file.name && upload.file.size === file.size && upload.file.lastModified === file.lastModified))) {
+      setPickerError({ pickerId, message: 'This file is already attached. Choose the matching document for this slot.' });
+      return;
+    }
     if (chosen.some(file => !/\.(pdf|jpe?g|png)$/i.test(file.name) || !file.size || file.size > 10 * 1024 * 1024)) {
       setPickerError({ pickerId, message: 'Choose non-empty PDF, JPG or PNG files up to 10 MB each.' });
       return;
@@ -317,13 +333,13 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     setError('');
     setPickerError(null);
   }
-  function renderPicker(group: UploadServiceId, documentType: UploadKind, requirement: 'Required' | 'Optional', serviceName?: string) {
+  function renderPicker(group: UploadServiceId | undefined, documentType: UploadKind, requirement: 'Required' | 'Optional', serviceName?: string) {
     const serviceId = documentType === 'other' ? group : undefined;
     const assigned = activeUploads.filter(upload => upload.documentType === documentType && upload.serviceId === serviceId);
     const pickerId = `upload-${serviceId ?? 'vehicle'}-${documentType}`;
     const requirementId = `${pickerId}-requirement`;
     return (
-      <div className="checkout-picker">
+      <div className="checkout-picker" key={pickerId}>
         <label className="checkout-picker-row">
           <span className="checkout-picker-heading">
             <span id={`${pickerId}-name`}>{serviceName ?? (documentType === 'other' ? 'Other documents' : uploadKindLabels[documentType])}</span>
@@ -361,7 +377,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
       setError(uploadError);
       return;
     }
-    const permitRequests = Object.fromEntries(permits.map(id => [id, requests[id]]));
+    const permitRequests = Object.fromEntries(applications.map(id => [id, requests[id]]));
     setError('');
     setBusy(true);
     try {
@@ -374,6 +390,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
           vehicleType: vehicle,
           vehicleUse,
           make: customer.make,
+          colour: customer.colour,
           plate: customer.plate,
           services: selected,
           delivery: hasDocuments ? delivery : 'collection',
@@ -393,6 +410,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
       for (const { file, documentType, serviceId } of activeUploads) {
         let cached = uploadCache.current.get(file);
         if (!cached || cached.expiresAt < Date.now()) {
+          setUploadProgress(`Uploading file ${uploads.length + 1} of ${activeUploads.length}…`);
           const form = new FormData();
           form.append('file', file);
           const res = await fetch('/api/uploads', { method: 'POST', body: form });
@@ -403,6 +421,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
         }
         uploads.push({ token: cached.token, documentType, serviceId });
       }
+      setUploadProgress('Opening secure payment…');
       const payload = JSON.stringify({
         ...customer,
         services: selected,
@@ -445,6 +464,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Something went wrong. Please try again.');
     } finally {
+      setUploadProgress('');
       setBusy(false);
     }
   }
@@ -639,13 +659,19 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  <div className="vehicle-select">
   <span>Your vehicle type</span>
   <div role="group" aria-label="Vehicle type">
-   {vehicleTypes.filter(type => type === 'Other / not sure' || canOrderOnline(type, vehicleUse)).map(type => (
-    <button key={type} onClick={() => selectVehicle(type)} className={vehicle === type ? 'active' : ''} aria-pressed={vehicle === type}>
-     {type === 'Car' && <CarFront size={16} aria-hidden="true" />}{type}
+   {vehicleTypes.filter(type => type !== 'Pickup' && (type === 'Other / not sure' || canOrderOnline(type, vehicleUse))).map(type => (
+    <button key={type} onClick={() => selectVehicle(type === 'Bus/Van' && vehicle === 'Pickup' ? vehicle : type)} className={vehicle === type || (type === 'Bus/Van' && vehicle === 'Pickup') ? 'active' : ''} aria-pressed={vehicle === type || (type === 'Bus/Van' && vehicle === 'Pickup')}>
+     {type === 'Car' && <CarFront size={16} aria-hidden="true" />}{type === 'Bus/Van' ? 'Pickup/Bus/Van' : type}
     </button>
    ))}
   </div>
  </div>
+ {(vehicle === 'Bus/Van' || vehicle === 'Pickup') && <div className="vehicle-select">
+  <span>Vehicle body type</span>
+  <div role="group" aria-label="Vehicle body type">
+   {(['Pickup', 'Bus/Van'] as const).map(type => <button key={type} className={vehicle === type ? 'active' : ''} aria-pressed={vehicle === type} onClick={() => selectVehicle(type)}>{type}</button>)}
+  </div>
+ </div>}
  <div className="services-layout">
   <div className="catalog">
    <div className="category-tabs" role="group" aria-label="Service category">
@@ -677,7 +703,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
          </div>
          <h3>{service.name}</h3>
          <p>{service.description}
-          {isPermit(service.id) && <small className="service-requirement">{service.id === 'speed-limiter' ? 'Renewals require a Vehicle Licence.' : permitUploadGuidance}</small>}
+          {uploadGuidance(service.id) && <small className="service-requirement">{uploadGuidance(service.id)}</small>}
          </p>
          <div className="service-pricing">
           <span><strong>{money(service.fee)}</strong><small>Document fee</small></span>
@@ -702,13 +728,13 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
    {category !== 'Registration' && vehicle !== 'Other / not sure' && <section className="insurance-card" aria-labelledby="insurance-title">
     <div className="insurance-intro">
      <span className="tile-icon"><ShieldCheck aria-hidden="true" /></span>
-     <div><h3 id="insurance-title">Motor Vehicle Insurance</h3><p>A {money(INSURANCE_SERVICE_CHARGE)} service charge applies to either option.</p></div>
+     <div><h3 id="insurance-title">Motor Vehicle Insurance</h3><p>A {money(INSURANCE_SERVICE_CHARGE)} service charge applies to either option. Upload your vehicle licence and, for renewals, the previous insurance certificate.</p></div>
     </div>
     <div className="insurance-options" role="group" aria-label="Insurance options">
-     <button type="button" aria-pressed={insuranceKind === 'third-party'} onClick={() => setInsuranceKind(insuranceKind === 'third-party' ? '' : 'third-party')}>
+     <button type="button" aria-pressed={insuranceKind === 'third-party'} onClick={() => chooseInsurance(insuranceKind === 'third-party' ? '' : 'third-party')}>
       <span>Third-party insurance</span><strong>{money(THIRD_PARTY_PREMIUM[vehicleUse])}</strong><small>Per vehicle</small>
      </button>
-     <button type="button" aria-pressed={insuranceKind === 'comprehensive'} onClick={() => setInsuranceKind(insuranceKind === 'comprehensive' ? '' : 'comprehensive')}>
+     <button type="button" aria-pressed={insuranceKind === 'comprehensive'} onClick={() => chooseInsurance(insuranceKind === 'comprehensive' ? '' : 'comprehensive')}>
       <span>Comprehensive insurance</span><strong>{COMPREHENSIVE_PERCENT}%</strong><small>of vehicle value</small>
      </button>
     </div>
@@ -739,7 +765,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
     </div>)}
     {insuranceKind && <div className="order-item">
      <span>{insuranceLabels[insuranceKind]}<small>{insurance ? money(totals.premium, true) : 'Enter your vehicle value'}{totals.insuranceCharge > 0 && ` · ${money(totals.insuranceCharge)} service charge`}</small></span>
-     <button onClick={() => setInsuranceKind('')} aria-label="Remove insurance"><X size={16} /></button>
+     <button onClick={() => chooseInsurance('')} aria-label="Remove insurance"><X size={16} /></button>
     </div>}
    </div>
   ) : <div className="empty-order"><span><FileText size={28} strokeWidth={1.2} /></span><p>Start your order</p><small>Select documents or insurance for your vehicle.</small></div>}
@@ -831,15 +857,19 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   <div className="form-section-label">Your vehicle · {vehicleUse} · {vehicle}</div>
   <div className="form-grid">
    <label>Vehicle make &amp; model<ValidatedInput required minLength={2} maxLength={100} value={customer.make} onChange={event => field('make', event.target.value)} placeholder="e.g. Toyota Corolla 2020" /></label>
+   <label>Vehicle colour<ValidatedInput required minLength={2} maxLength={50} value={customer.colour} onChange={event => field('colour', event.target.value)} placeholder="e.g. Silver" /></label>
    <label>Registration / plate number<ValidatedInput required minLength={3} maxLength={30} value={customer.plate} onChange={event => field('plate', event.target.value.toUpperCase())} placeholder="e.g. AAA 123 AB" /></label>
    {needsDelivery && <label className="full-label">Delivery address in Lagos<ValidatedTextarea required minLength={10} maxLength={500} autoComplete="street-address" value={customer.address} onChange={event => field('address', event.target.value)} placeholder="Street address, area and nearest landmark" /><small>Delivery is currently available within Lagos only.</small></label>}
   </div>
-  {permits.length > 0 && <>
+  {applications.length > 0 && <>
    <div className="form-section-label">Application type</div>
    <div className="form-grid">
-    {permits.map(id => <label key={id}>{id === 'cmr' ? 'Central Motor Registry (CMR)' : id === 'tint' ? 'Tint Permit' : 'Speed Limiter Certificate'}
+    {applications.map(id => <label key={id}>{id === 'insurance' && insurance ? insuranceLabels[insurance.kind] : id === 'cmr' ? 'Central Motor Registry (CMR)' : id === 'tint' ? 'Tint Permit' : 'Speed Limiter Certificate'}
      <Dropdown required value={requests[id] ?? ''} onValueChange={value => {
-       setRequests(previous => ({ ...previous, [id]: value === 'new' || value === 'renewal' ? value : undefined }));
+       const next: RequestKinds = { ...requests, [id]: value === 'new' || value === 'renewal' ? value : undefined };
+       const { kinds } = requiredPermitUploads(selected, next, undefined, insurance);
+       setFiles(previous => previous.filter(file => file.documentType === 'other' || kinds.includes(file.documentType)));
+       setRequests(next);
        setDocumentsBelongToVehicle(false);
      }}><option value="">Choose request type</option><option value="new">New</option><option value="renewal">Renewal</option></Dropdown>
     </label>)}
@@ -850,16 +880,15 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  {step === 2 && <div>
   <div className="checkout-upload-notes">
    <p id="checkout-file-limits">PDF, JPG or PNG · 10 MB each · 10 files total</p>
-   {permits.length > 1 && <p>Upload each vehicle document once for all selected applications.</p>}
+   {!!requiredUploadKinds.length && <p aria-live="polite">{requiredUploadKinds.filter(kind => activeUploads.some(file => file.documentType === kind)).length} of {requiredUploadKinds.length} required documents added. Upload each document once for this vehicle.</p>}
   </div>
   <div className="checkout-upload-groups">
-   {permits.length > 0 && <section className="checkout-upload-group" aria-labelledby="vehicle-upload-title">
+   {requiredUploadKinds.length > 0 && <section className="checkout-upload-group" aria-labelledby="vehicle-upload-title">
     <header className="checkout-upload-heading">
      <h3 id="vehicle-upload-title">Vehicle documents</h3>
     </header>
     <div className="checkout-picker-grid">
-     {renderPicker(permits[0], 'vehicle-licence', requiredUploadKinds.includes('vehicle-licence') ? 'Required' : 'Optional')}
-     {renderPicker(permits[0], 'proof-of-ownership', requiredUploadKinds.includes('proof-of-ownership') ? 'Required' : 'Optional')}
+     {requiredUploadKinds.map(kind => renderPicker(undefined, kind, 'Required'))}
     </div>
    </section>}
    {serviceGroups.map(({ id, name }) => (
@@ -887,16 +916,19 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
  </div>}
  {step === 3 && <div>
   <div className="review-contact"><span><b>{customer.name}</b><small>{customer.email} · {customer.phone}</small></span><button className="text-link" onClick={() => setStep(1)}>Edit</button></div>
-  <div className="review-vehicle"><CarFront size={20} /><span>{customer.make} <b>{customer.plate}</b></span><small>{vehicleUse} · {vehicle}</small></div>
+  <div className="review-vehicle"><CarFront size={20} /><span>{customer.make} · {customer.colour} <b>{customer.plate}</b></span><small>{vehicleUse} · {vehicle}</small></div>
   <div className="review-items">{totals.items.map(item => <div key={item.id}>
    <span>{item.name}{(isPermit(item.id)) && ` · ${requests[item.id] === 'new' ? 'New' : 'Renewal'}`}<small>{money(item.fee)} document fee · {money(item.charge)} service charge</small></span>
    <b>{money(item.fee + item.charge)}</b>
   </div>)}</div>
+  {activeUploads.length > 0 && <div className="review-items">{activeUploads.map(upload => <div key={upload.id}>
+   <span>{uploadKindLabels[upload.documentType]}<small>{upload.file.name}</small></span><Check size={16} />
+  </div>)}</div>}
   <dl className="review-totals">
    <div><dt>Document fees</dt><dd>{money(totals.documents)}</dd></div>
    <div><dt>Document service charges</dt><dd>{money(totals.charges - totals.insuranceCharge)}</dd></div>
    {totals.insuranceCharge > 0 && <div><dt>Insurance service charge</dt><dd>{money(totals.insuranceCharge)}</dd></div>}
-   {insurance && <div><dt>{insuranceLabels[insurance.kind]} premium</dt><dd>{money(totals.premium, true)}</dd></div>}
+   {insurance && <div><dt>{insuranceLabels[insurance.kind]} ({requests.insurance}) premium</dt><dd>{money(totals.premium, true)}</dd></div>}
    <div><dt>VAT on service charges (7.5%)</dt><dd>{money(totals.vat, true)}</dd></div>
    {hasDocuments && <div><dt>{needsDelivery ? 'Lagos delivery' : 'Free collection'}</dt><dd>{money(totals.shipping)}</dd></div>}
    <div className="review-total"><dt>Total to pay</dt><dd>{money(totals.total, true)}</dd></div>
@@ -905,20 +937,27 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
    {hasDocuments && <>{needsDelivery ? customer.address : 'We’ll confirm the collection point when your documents are ready.'}<br /></>}
    Soft copies via {customer.channel === 'both' ? 'email & WhatsApp' : customer.channel} · {activeUploads.length} file{activeUploads.length === 1 ? '' : 's'} attached
   </span></div>
-  <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{demo ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive and sending request updates by email and WhatsApp.'}</span></label>
-  {aiDocumentReviewAvailable && <label className="checkbox-label"><input type="checkbox" checked={aiDocumentReviewConsent} onChange={event => setAiDocumentReviewConsent(event.target.checked)} /><span>I agree to SureWay sharing my contact details, verified payment information and uploaded documents with OpenAI for an AI-assisted review after payment. This is optional.</span></label>}
+  <label className="checkbox-label"><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)} /><span>{demo ? 'I confirm my details are correct and agree to save this preview in my browser.' : 'I confirm my details are correct and consent to SureWay storing my details and files in Google Drive, sharing required documents with assigned vendors and sending updates by email and WhatsApp.'}</span></label>
+  {aiDocumentReviewAvailable && <label className="checkbox-label"><input type="checkbox" checked={aiDocumentReviewConsent} onChange={event => setAiDocumentReviewConsent(event.target.checked)} /><span>I agree to SureWay sharing my contact and vehicle details, insurance information, verified payment information and uploaded documents with OpenAI for an AI-assisted review after payment. This is optional.</span></label>}
   {demo && <div className="demo-notice">This is a preview. Your details stay in this browser and no payment will be taken. Fees are illustrative until confirmed by SureWay.</div>}
   <div className="modal-actions">
    <button className="back-button" onClick={() => { setError(''); setStep(2); }} disabled={busy}><ChevronLeft size={16} /> Back</button>
    <button className="button" onClick={pay} disabled={!consent || busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <LockKeyhole size={15} />} {demo ? 'Create preview order' : `Pay ${money(totals.total, true)}`}<ArrowRight size={16} /></button>
   </div>
-  {!demo && <p className="modal-footnote">You’ll be redirected to Paystack to complete your payment securely.</p>}
+  {uploadProgress && <p role="status" className="modal-footnote">{uploadProgress}</p>}
+  {!demo && !uploadProgress && <p className="modal-footnote">You’ll be redirected to Paystack to complete your payment securely.</p>}
  </div>}
 
  </> : panel === 'track' ? <><h2 id="modal-title" className="modal-heading">
   <span className="modal-feature-icon" aria-hidden="true"><PackageCheck size={26} /></span>
   A quick check on your order.
- </h2><p className="modal-description">Enter the reference and email you used when ordering.</p><form onSubmit={track} className="stacked-form"><label>Order reference<ValidatedInput name="reference" required placeholder="SW-…" autoComplete="off" /></label><label>Email address<ValidatedInput name="email" type="email" required placeholder="you@example.com" /></label><button className="button" disabled={busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <Search size={17} />} Find my order</button></form>{trackResult && <div className="tracking-result"><span className="tracking-status"><span className="status-dot" />{statusLabels[String(trackResult.status)] || 'Received'}</span><h3>{String(trackResult.reference)}</h3><p>{String(trackResult.make)} · {String(trackResult.plate)}</p><b>{money(Number(trackResult.total), true)}</b>{trackResult.status !== 'cancelled' && <div className="tracking-timeline">{['paid', 'processing', 'soft_copies_ready', 'completed'].map((status, i) => <div key={status} className={['paid', 'processing', 'soft_copies_ready', 'ready_for_collection', 'out_for_delivery', 'completed'].indexOf(String(trackResult.status)) >= ['paid', 'processing', 'soft_copies_ready', 'ready_for_collection', 'out_for_delivery', 'completed'].indexOf(status) ? 'done' : ''}><span>{i + 1}</span>{statusLabels[status]}</div>)}</div>}
+ </h2><p className="modal-description">Enter the reference and email you used when ordering.</p><form onSubmit={track} className="stacked-form"><label>Order reference<ValidatedInput name="reference" required placeholder="SW-…" autoComplete="off" /></label><label>Email address<ValidatedInput name="email" type="email" required placeholder="you@example.com" /></label><button className="button" disabled={busy}>{busy ? <LoaderCircle size={18} className="spin" /> : <Search size={17} />} Find my order</button></form>{trackResult && <div className="tracking-result"><span className="tracking-status"><span className="status-dot" />{statusLabels[String(trackResult.status)] || 'Received'}</span><h3>{String(trackResult.reference)}</h3><p>{String(trackResult.make)} · {String(trackResult.plate)}</p><b>{money(Number(trackResult.total), true)}</b>{trackResult.status !== 'cancelled' && Array.isArray(trackResult.progress) && <div className="tracking-timeline">
+    {trackResult.progress.map((step: {label: string; done: boolean}, index: number) =>
+      <div key={step.label} className={step.done ? 'done' : ''}><span>{step.done ? <Check size={12} aria-label="Done" /> : index + 1}</span>{step.label}</div>)}
+  </div>}
+  {trackResult.reviewing === true && <p>We’re checking the completed documents before release.</p>}
+  {Array.isArray(trackResult.documents) && trackResult.documents.length > 0 && <p>Approved files are available below. Download links expire in 24 hours. Track again for fresh links.</p>}
+  {trackResult.correctionRequested === true && <p>Correction requested. Check your email for a private link to update this order.</p>}
   {typeof trackResult.refundStatus === 'string' && <p>{refundLabels[trackResult.refundStatus]}</p>}
   {cancellableUntil && <div className="tracking-cancel">
     {confirmCancellation ? <>

@@ -73,7 +73,7 @@ test('the live agent receives the slot-based name in the upload and workspace pa
     return [name, original] as const;
   });
   const content = '%PDF-123';
-  const application = { ...order, plate: 'AAA 123 AB', uploads: [{
+  const application = { ...order, reviewConsentVersion: 2, make: 'Example make', colour: 'Amber', plate: 'AAA 123 AB', uploads: [{
     name: 'original-scan.pdf', publicId: 'sureway/fixture.pdf', resourceType: 'raw',
     bytes: content.length, documentType: 'proof-of-ownership'
   }] };
@@ -97,10 +97,13 @@ test('the live agent receives the slot-based name in the upload and workspace pa
         const body = JSON.parse(String(options?.body));
         assert.deepEqual(body.environment.files, [{ type: 'file_id', file_id: 'file-fixture', path: `/workspace/${expected}` }]);
         assert.match(body.input, /"declaredType":"proof-of-ownership"/);
+        assert.match(body.input, /"makeAndModel":"Example make"/);
+        assert.match(body.input, /"colour":"Amber"/);
         assert.doesNotMatch(body.input, /original-scan\.pdf/);
         const events = [
           { type: 'agent.session.turn.output_text.done', session_id: 'sess_fixture',
-            text: JSON.stringify({ findings: 'metadata_complete', nextStep: 'review_for_assignment', summary: 'Ready for staff review.' }) },
+            text: JSON.stringify({ findings: 'metadata_complete', nextStep: 'review_for_assignment', summary: 'Ready for staff review.',
+              checks: { readability: 'match', plate: 'manual', make: 'manual', colour: 'manual', insurance: 'not_applicable', speed: 'not_applicable', value: 'not_applicable' } }) },
           { type: 'agent.session.turn.completed', session_id: 'sess_fixture', turn: {} }
         ];
         return new Response(events.map(event => `data: ${JSON.stringify(event)}\n\n`).join(''), {

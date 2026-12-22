@@ -15,7 +15,7 @@ type Result = {
 type DriveFile = { id: string; title: string; mimeType: string };
 type DriveResult = { folder: DriveFile; files: DriveFile[] };
 type LiveSource = 'retail' | 'drive' | 'both';
-type LiveResult = { answer: string; sources: string[]; proposal: { reference: string; token: string } | null };
+type LiveResult = { answer: string; sources: string[]; proposal: { reference: string; token: string; description?: string } | null };
 
 const examples = [
   'Summarise the sample retail orders from the last 7 days.',
@@ -34,6 +34,7 @@ export default function AdminAgent() {
   const [view, setView] = useState<'live' | 'sandbox'>('live');
   const [config, setConfig] = useState<{
     enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null;
+    automation?: { dispatch: boolean; reminders: boolean; replies: boolean };
     liveQuestionAvailable: boolean; driveTestAvailable: boolean; driveTestSetupMessage: string | null;
   }>();
   const [question, setQuestion] = useState('');
@@ -98,7 +99,7 @@ export default function AdminAgent() {
     }
   }
 
-  async function runLiveAction(action: { action: 'ask'; source: LiveSource; question: string } | { action: 'confirm-review'; token: string }) {
+  async function runLiveAction(action: { action: 'ask'; source: LiveSource; question: string } | { action: 'confirm-review' | 'confirm-operation'; token: string }) {
     setLiveBusy(true);
     setLiveError('');
     setQueueNotice('');
@@ -112,7 +113,7 @@ export default function AdminAgent() {
       if (action.action === 'ask') setLiveResult(data);
       else {
         setLiveResult(current => current && { ...current, proposal: null });
-        setQueueNotice(`AI review queued for ${data.reference}.`);
+        setQueueNotice(data.description ? `Queued for ${data.reference} · ${data.description}. Check the order for progress.` : `AI review queued for ${data.reference}.`);
       }
     } catch (error) {
       setLiveError(error instanceof Error ? error.message : 'Could not complete the live request.');
@@ -145,15 +146,15 @@ export default function AdminAgent() {
             event.preventDefault();
             void runLiveAction({ action: 'ask', source: liveSource, question: liveQuestion });
           }}>
-            <label className="agent-source-field">Data source<Dropdown value={liveSource} disabled={liveBusy} onValueChange={choice => setLiveSource(choice as LiveSource)}>
+            <label className="agent-source-field">Data source<Dropdown value={liveSource} disabled={liveBusy} onValueChange={choice => { setLiveSource(choice as LiveSource); setLiveResult(undefined); }}>
               <option value="retail">Retail orders</option>
               <option value="drive" disabled={!config.driveTestAvailable}>Google Drive folder</option>
               <option value="both" disabled={!config.driveTestAvailable}>Retail orders and Google Drive</option>
             </Dropdown></label>
-            <label>Question or request<ValidatedTextarea value={liveQuestion} onChange={event => setLiveQuestion(event.target.value)}
+            <label>Question or request<ValidatedTextarea value={liveQuestion} onChange={event => { setLiveQuestion(event.target.value); setLiveResult(undefined); }}
               maxLength={800} required disabled={liveBusy} placeholder="How many retail orders were placed in the last 7 days?" /></label>
             <div className="agent-form-footer">
-              <p>Use an order reference for lookups or review requests. Keep contact details and credentials out of the question.</p>
+              <p>Include one order reference to check QA, request corrections, dispatch approved services, remind overdue vendors or retry a failed delivery or Drive archive. Keep contact details and credentials out of the question.</p>
               <button className="button button-small" disabled={liveBusy || !liveQuestion.trim()}>
                 {liveBusy ? <LoaderCircle className="spin" size={16} aria-hidden="true" /> : <SendHorizontal size={16} aria-hidden="true" />}
                 {liveBusy ? 'Working…' : 'Ask live agent'}
@@ -168,18 +169,25 @@ export default function AdminAgent() {
           <p className="agent-answer-text">{liveResult.answer}</p>
           <div className="agent-answer-sources"><strong>Sources</strong><ul>{liveResult.sources.map(source => <li key={source}>{source}</li>)}</ul></div>
           {liveResult.proposal && <div className="agent-proposal">
-            <div><h4>Confirm AI review</h4><p>Queue review for <strong>{liveResult.proposal.reference}</strong>?</p></div>
+            <div><h4>Confirm action · {liveResult.proposal.reference}</h4><p>{liveResult.proposal.description || 'Queue an AI review'}</p><small>Confirmation expires in five minutes.</small></div>
             <div className="agent-actions">
               <button type="button" className="admin-control" disabled={liveBusy}
                 onClick={() => setLiveResult({ ...liveResult, proposal: null })}>Cancel</button>
               <button type="button" className="button button-small" disabled={liveBusy} onClick={() => {
-                if (liveResult.proposal) void runLiveAction({ action: 'confirm-review', token: liveResult.proposal.token });
-              }}>Confirm and queue review</button>
+                if (liveResult.proposal) void runLiveAction({ action: liveResult.proposal.description ? 'confirm-operation' : 'confirm-review', token: liveResult.proposal.token });
+              }}>Confirm and queue</button>
             </div>
           </div>}
         </article>}
       </div>
       <section className="agent-card agent-drive" aria-labelledby="live-drive-title">
+        {config.automation && <div className="agent-drive-result">
+          <h3>WhatsApp automation</h3>
+          <p>Vendor dispatch <strong>{config.automation.dispatch ? 'On' : 'Off'}</strong></p>
+          <p>Overdue reminders <strong>{config.automation.reminders ? 'On' : 'Off'}</strong></p>
+          <p>Customer replies <strong>{config.automation.replies ? 'On' : 'Off'}</strong></p>
+          <small>These settings reflect server configuration. Check Communications for delivery results.</small>
+        </div>}
         <div className="agent-drive-heading">
           <span className="agent-drive-icon"><FolderOpen size={19} aria-hidden="true" /></span>
           <div><h3 id="live-drive-title">Google Drive</h3><p>Read-only connection</p></div>

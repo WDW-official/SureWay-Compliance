@@ -12,6 +12,10 @@ export const orderViews = {
   processing: 'In fulfilment',
   completed: 'Completed',
   cancelled: 'Cancelled',
+  verification: 'Awaiting verification',
+  held: 'On hold',
+  approved: 'Vendor assignments approved',
+  finalReview: 'Awaiting document review',
   qaExceptions: 'Rejected document versions'
 } as const;
 export type OrderView = keyof typeof orderViews;
@@ -24,6 +28,10 @@ export const orderViewFilters: Record<OrderView, Filter<Document>> = {
   processing: { status: { $in: ['processing', 'soft_copies_ready', 'ready_for_collection', 'out_for_delivery'] } },
   completed: { status: 'completed' },
   cancelled: { status: 'cancelled' },
+  verification: { ...verified, status: { $in: ['paid','processing'] }, documentsCreatedAt: null, 'documents.0': { $exists: false }, 'verification.state': null, 'correction.state': { $ne: 'requested' } },
+  held: { status: { $in: ['paid','processing'] }, $or: [{ 'verification.state': 'held' }, { 'correction.state': 'requested' }] },
+  approved: { ...verified, status: { $in: ['paid','processing'] }, 'verification.state': 'approved', 'dispatch.state': { $in: ['ready','queued','sent'] }, documentsCreatedAt: null, 'documents.0': { $exists: false } },
+  finalReview: { ...verified, status: { $ne: 'cancelled' }, documents: { $elemMatch: { release: null, 'review.state': { $ne: 'rejected' } } } },
   qaExceptions: { 'documents.review.state': 'rejected' }
 };
 

@@ -1,3 +1,4 @@
+import { mayFulfil, verificationReport } from '@/lib/order-verification';
 import { requireStaff } from '@/lib/staff';
 import { NextResponse } from 'next/server';
 import { db, failure, hash, randomToken, sameOrigin } from '@/lib/server';
@@ -7,7 +8,7 @@ import { queue } from '@/lib/notifications';
 import { issuanceStatuses } from '@/lib/cancellation';
 import { refundPausesFulfillment } from '@/lib/refunds';
 import { retailOrders } from '@/lib/admin-orders';
-import { releasedDocuments, type OrderDocument } from '@/lib/document-release';
+import { allServicesReleased, type OrderDocument } from '@/lib/document-release';
 export async function GET(request: Request) {
   try {
     const staff = await requireStaff('orders:read');
@@ -15,6 +16,7 @@ export async function GET(request: Request) {
     const orders = await (await db()).collection('orders').find({ ...retailOrders, ...(reference && { reference }) }, {
       projection: {
         accessTokenHash: 0,
+        'correction.tokenHash': 0,
         consent: 0,
         driveFiles: 0,
         archivedFileKeys: 0,
@@ -25,12 +27,15 @@ export async function GET(request: Request) {
     }).limit(reference ? 1 : 200).toArray();
     return NextResponse.json(orders.map(o => ({
       ...o,
+      ...(reference && { report: verificationReport(o) }),
       uploads: ((o.uploads ?? []) as (StoredFile & { documentType?: UploadKind; serviceId?: UploadServiceId })[]).map(file => ({
         id: hash(file.publicId), name: file.name,
         documentType: file.documentType, serviceId: file.serviceId
       })),
       documents: ((o.documents ?? []) as OrderDocument[]).map(file => ({
-        name: file.name, id: file.id ?? hash(file.publicId), review: file.review, release: file.release, renewal: file.renewal
+        name: file.name, id: file.id ?? hash(file.publicId), service: file.service,
+        vendor: file.vendor && { service: file.vendor.service, vendorName: file.vendor.vendorName, version: file.vendor.version },
+        review: file.review, release: file.release, renewal: file.renewal
       }))
     })), {
       headers: {
@@ -57,17 +62,24 @@ export async function PATCH(request: Request) {
       ...retailOrders, reference
     });
     if (!order) throw new Error('Order not found');
+    if (order.correction?.state === 'requested') return NextResponse.json({ error: 'Awaiting customer corrections.' }, { status: 409 });
     if (order.status === 'cancelled') return NextResponse.json({ error: 'This order has been cancelled.' }, { status: 409 });
     if (order.status === 'payment_pending' || !order.paidAt || !order.paystackTransactionId) throw new Error('Only orders with verified payment can be processed.');
     if (refundPausesFulfillment(order.refund, order.total)) {
       return NextResponse.json({ error: 'Fulfillment is paused for this refund.' }, { status: 409 });
     }
     if (order.status === 'completed' && status !== 'completed') return NextResponse.json({ error: 'Completed orders cannot return to fulfillment.' }, { status: 409 });
+    if (!await mayFulfil(database, order)) {
+      return NextResponse.json({ error: 'Current order and vendor approval is required before fulfilment.' }, { status: 409 });
+    }
     const file = form.get('file');
     const documents: OrderDocument[] = [...(order.documents ?? [])];
     const hasFile = file instanceof File && file.size > 0;
-    if (issuanceStatuses.includes(status) && !releasedDocuments(documents, order.email).length) {
-      return NextResponse.json({ error: 'A document version must be approved and released before this status update. Upload it while the order is in processing.' }, { status: 409 });
+    const assigned: string[] = order.verification?.assignments?.map((item: { service: string }) => item.service) ?? [];
+    const service = String(form.get('service') || (assigned.length === 1 ? assigned[0] : ''));
+    if (hasFile && assigned.length && !assigned.includes(service)) return NextResponse.json({ error: 'Select the service for this document.' }, { status: 400 });
+    if (issuanceStatuses.includes(status) && !allServicesReleased(documents, order.email, assigned)) {
+      return NextResponse.json({ error: 'Approve and release a version for each service before this status update. Upload it while the order is in processing.' }, { status: 409 });
     }
     if (order.insurance && !order.services.length && ['out_for_delivery', 'ready_for_collection'].includes(status)) {
       throw new Error('Insurance-only orders are fulfilled digitally.');
@@ -87,7 +99,7 @@ export async function PATCH(request: Request) {
       documentsCreatedAt = marked.documentsCreatedAt;
       revision = marked.fulfillmentRevision;
     }
-    if (hasFile) documents.push({ ...await upload(file), id: randomToken(), uploadedAt: new Date(), uploadedBy: staff.id });
+    if (hasFile) documents.push({ ...await upload(file), ...(service && { service }), id: randomToken(), uploadedAt: new Date(), uploadedBy: staff.id });
     if (!documentsCreatedAt && (documents.length || issuanceStatuses.includes(status))) documentsCreatedAt = new Date();
     const result = await orders.updateOne({
       _id: order._id,
