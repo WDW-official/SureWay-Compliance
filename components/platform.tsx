@@ -124,7 +124,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
   const totals = calculatePricing(selected, delivery, vehicle, insurance, vehicleUse);
   const { permits, kinds: requiredUploadKinds } = requiredPermitUploads(selected, requests, undefined, insurance);
   const applications = [...permits, ...(insurance ? ['insurance' as const] : [])];
-  const serviceGroups = services.filter(service => selected.includes(service.id));
+  const optionalUploadGroups = services.filter(service => service.id !== 'vehicle-licence' && selected.includes(service.id));
   const activeUploads = files.filter(({ serviceId, documentType }) => serviceId === 'insurance'
     ? Boolean(insurance) : serviceId ? selected.includes(serviceId) : requiredUploadKinds.includes(documentType));
   useEffect(() => {
@@ -891,7 +891,7 @@ export default function Platform({ serviceDocumentLinks }: { serviceDocumentLink
      {requiredUploadKinds.map(kind => renderPicker(undefined, kind, 'Required'))}
     </div>
    </section>}
-   {serviceGroups.map(({ id, name }) => (
+   {optionalUploadGroups.map(({ id, name }) => (
     <section className="checkout-upload-group" key={id} aria-labelledby={`upload-${id}-other-name`}>
      {renderPicker(id, 'other', 'Optional', isPermit(id) ? `Other documents for ${name} (${requests[id]})` : name)}
     </section>
