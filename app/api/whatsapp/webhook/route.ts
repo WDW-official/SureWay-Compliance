@@ -1,3 +1,4 @@
+import { whatsappChannels } from '@/lib/whatsapp-channels';
 import { createHmac } from 'node:crypto';
 import { parseEvents, recordEvents } from '@/lib/whatsapp-events';
 import { db, equal } from '@/lib/server';
@@ -32,7 +33,7 @@ export async function POST(request: Request) {
   const expected = 'sha256=' + createHmac('sha256', appSecret).update(body).digest('hex');
   if (!equal(expected, signature)) return new Response(null, { status: 401 });
 
-  const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
+  const phoneId = whatsappChannels().messagingId;
   if (!phoneId) return new Response(null, { status: 503 });
   try {
     const events = parseEvents(JSON.parse(body.toString('utf8')), phoneId);

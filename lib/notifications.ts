@@ -1,3 +1,4 @@
+import { whatsappChannels } from '@/lib/whatsapp-channels';
 import 'server-only';
 import { resolveTask } from './fulfilment';
 import { db } from './server';
@@ -97,8 +98,9 @@ export async function deliverJob(database: Awaited<ReturnType<typeof db>>, key: 
         const template = vendor ? process.env.WHATSAPP_VENDOR_TEMPLATE_NAME : process.env.WHATSAPP_TEMPLATE_NAME;
         const message = (vendor ? job.text + (documents.length ? ' Files (24h): ' + documents.map(file => file.url).join(' ') : '') : body).replace(/\s+/g, ' ').trim();
         if (job.task && message.length + job.subject.length > 1000) throw new Error('Message too long. Staff review required.');
-        if (!process.env.WHATSAPP_TOKEN || !process.env.WHATSAPP_PHONE_NUMBER_ID || !template) throw new Error('WhatsApp provider is not configured');
-        const res = await request(`https://graph.facebook.com/v23.0/${process.env.WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+        const phoneId = whatsappChannels().messagingId;
+        if (!process.env.WHATSAPP_TOKEN || !phoneId || !template) throw new Error('WhatsApp provider is not configured');
+        const res = await request(`https://graph.facebook.com/v23.0/${phoneId}/messages`, {
           method: 'POST',
           signal: AbortSignal.timeout(15000),
           headers: {

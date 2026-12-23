@@ -1,3 +1,5 @@
+import { whatsappChannels } from '@/lib/whatsapp-channels';
+import { correctionApproved } from './vendor-correction';
 import { supportReply } from './agent-replies';
 import 'server-only';
 import type { Db, Document } from 'mongodb';
@@ -28,7 +30,7 @@ export function liveOrder(order: Document) {
 
 export function vendorEnabled() {
   return process.env.SUREWAY_VENDOR_DISPATCH === 'true' && !!process.env.WHATSAPP_VENDOR_TEMPLATE_NAME &&
-    !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_APP_SECRET && !!process.env.WHATSAPP_PHONE_NUMBER_ID &&
+    !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_APP_SECRET && !!whatsappChannels().messagingId &&
     !!process.env.GOOGLE_DRIVE_VENDOR_FOLDER_ID && process.env.GOOGLE_DRIVE_VENDOR_FOLDER_ID !== process.env.GOOGLE_DRIVE_FOLDER_ID;
 }
 
@@ -74,7 +76,7 @@ export function waitingForVendor(order: Document, job: Document, now = new Date(
     (f.vendor?.service ?? f.service) === task.service || (!f.service && !f.vendor));
   if (task.kind === 'vendor') return files.length === 0;
   const previous = files.find(f => f.id === task.documentId);
-  return !!previous?.vendor && previous.review?.state === 'rejected' && previous.review.id === task.reviewId &&
+  return !!previous?.vendor && correctionApproved(order, previous) && previous.review?.state === 'rejected' && previous.review.id === task.reviewId &&
     files.every(f => f.vendor && f.vendor.version <= previous.vendor!.version);
 }
 
@@ -104,7 +106,7 @@ export async function resolveTask(database: Db, task: DeliveryTask, code: string
   const previous = ((order.documents ?? []) as OrderDocument[]).find(f => f.id === task.documentId);
   if (task.kind === 'correction' && order.documents.some((f: OrderDocument) => f.vendor?.service === service && (f.vendor?.version ?? 0) > (previous?.vendor?.version ?? 0))) return null;
   if (task.kind === 'correction' && (previous?.review?.state !== 'rejected' ||
-    previous.review.id !== task.reviewId || previous.vendor?.service !== service || previous.vendor.vendorId !== vendor.id)) return null;
+    !correctionApproved(order, previous) || previous.review.id !== task.reviewId || previous.vendor?.service !== service || previous.vendor.vendorId !== vendor.id)) return null;
   const text = [task.reference, name, request, order.plate, order.make, order.colour, order.vehicleType, order.vehicleUse,
     service === 'comprehensive' ? `Value NGN ${order.insurance.vehicleValue}. Combine the certificate and policy in one PDF.` : '',
     task.kind === 'correction' ? `Correction requested: ${previous?.review?.note}` : '',
@@ -136,7 +138,7 @@ export async function stageFulfilment(database: Db, order: Document) {
     if (file.release?.channel && file.review?.state === 'approved') {
       await add({ kind: 'release', reference, documentId: file.id ?? hash(file.publicId), reviewId: file.review.id },
         `SureWay document ready · ${reference}`, file.release.channel);
-    } else if (file.vendor && file.review?.state === 'rejected') {
+    } else if (file.vendor && file.review?.state === 'rejected' && correctionApproved(order, file)) {
       await add({ kind: 'correction', reference, dispatchId, service: file.vendor.service, documentId: file.id, reviewId: file.review.id },
         'SureWay document correction');
     }

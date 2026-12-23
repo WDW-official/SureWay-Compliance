@@ -1,3 +1,4 @@
+import { periodInput } from '@/lib/agent-report-period';
 import { confirmOperation } from '@/lib/agent-tools';
 import { after } from 'next/server';
 import { z } from 'zod';
@@ -10,7 +11,7 @@ import { requireStaff } from '@/lib/staff';
 export const maxDuration = 130;
 const headers = { 'Cache-Control': 'no-store' };
 const input = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('ask'), source: liveQuestionSource,
+  z.strictObject({ action: z.literal('ask'), source: liveQuestionSource, period: periodInput.optional(),
     question: z.string().trim().min(1).max(800).refine(text => !/\bsk[-_][\w-]{12,}|[\w.%+-]+@[\w.-]+\.[A-Z]{2,}/i.test(text)) }),
   z.strictObject({ action: z.enum(['confirm-review', 'confirm-operation']), token: z.string().min(1).max(2000) })
 ]);
@@ -24,11 +25,10 @@ export async function POST(request: Request) {
     const raw = await request.text();
     if (Buffer.byteLength(raw) > 4096) return Response.json({ error: 'Request is too long.' }, { status: 413, headers });
     const parsed = input.safeParse(JSON.parse(raw));
-    if (!parsed.success) return Response.json({ error: 'Enter a valid question without email addresses or API keys, or confirm a proposed review.' }, { status: 400, headers });
+    if (!parsed.success) return Response.json({ error: 'Check the question, reporting dates or confirmation. Keep email addresses and API keys out of questions.' }, { status: 400, headers });
     try {
       if (parsed.data.action === 'ask') {
-        const result = await askLiveOperations(parsed.data.question, parsed.data.source, staff.id);
-        console.info('agent_live_question', { actor: staff.id, source: parsed.data.source, proposedAction: !!result.proposal });
+        const result = await askLiveOperations(parsed.data.question, parsed.data.source, staff.id, undefined, fetch, parsed.data.period);
         return Response.json(result, { headers });
       }
       if (!staff.permissions.includes('orders:write')) return Response.json({ error: 'Forbidden' }, { status: 403, headers });

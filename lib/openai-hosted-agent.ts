@@ -74,6 +74,7 @@ export async function runHostedAgent(question: string, config: {
   key: string; agentId: string; projectId?: string; outputSchema?: Record<string, unknown>; timeoutMs?: number;
   files?: { file_id: string; path: string; type: 'file_id' }[];
   driveTest?: DriveTestConnection;
+  traceId?: string;
 }, request = fetch) {
   const headers = hostedAgentHeaders(config);
   const drive = config.driveTest;
@@ -82,7 +83,7 @@ export async function runHostedAgent(question: string, config: {
   try {
     const response = await request(sessionsUrl, {
       method: 'POST', cache: 'no-store', redirect: 'error', signal,
-      headers: { ...headers, 'Content-Type': 'application/json', Accept: 'text/event-stream' },
+      headers: { ...headers, ...(config.traceId && { 'X-Client-Request-Id': config.traceId }), 'Content-Type': 'application/json', Accept: 'text/event-stream' },
       body: JSON.stringify({
         agent_id: config.agentId,
         agent: {

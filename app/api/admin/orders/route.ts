@@ -1,3 +1,6 @@
+import { isVictoria } from '@/lib/victoria';
+import { currentReview, currentApproval, reviewScreenScope } from '@/lib/refund-authority';
+import { correctionApproved, correctionScope } from '@/lib/vendor-correction';
 import { mayFulfil, verificationReport } from '@/lib/order-verification';
 import { requireStaff } from '@/lib/staff';
 import { NextResponse } from 'next/server';
@@ -15,6 +18,7 @@ export async function GET(request: Request) {
     const reference = new URL(request.url).searchParams.get('reference');
     const orders = await (await db()).collection('orders').find({ ...retailOrders, ...(reference && { reference }) }, {
       projection: {
+        financeAudit: 0, documentAudit: 0,
         accessTokenHash: 0,
         'correction.tokenHash': 0,
         consent: 0,
@@ -27,6 +31,10 @@ export async function GET(request: Request) {
     }).limit(reference ? 1 : 200).toArray();
     return NextResponse.json(orders.map(o => ({
       ...o,
+      exceptionReview: undefined,
+      reviewScope: isVictoria(staff) ? reviewScreenScope(o) : undefined,
+      financeReview: staff.permissions.some(p => p === 'orders:approve' || p === 'refunds') && currentReview(o)
+        ? { id: o.exceptionReview.id, approval: currentApproval(o) } : undefined,
       ...(reference && { report: verificationReport(o) }),
       uploads: ((o.uploads ?? []) as (StoredFile & { documentType?: UploadKind; serviceId?: UploadServiceId })[]).map(file => ({
         id: hash(file.publicId), name: file.name,
@@ -35,7 +43,9 @@ export async function GET(request: Request) {
       documents: ((o.documents ?? []) as OrderDocument[]).map(file => ({
         name: file.name, id: file.id ?? hash(file.publicId), service: file.service,
         vendor: file.vendor && { service: file.vendor.service, vendorName: file.vendor.vendorName, version: file.vendor.version },
-        review: file.review, release: file.release, renewal: file.renewal
+        correctionApproved: correctionApproved(o, file),
+        correctionScope: isVictoria(staff) ? correctionScope(o, file) : null,
+        review: file.review && { ...file.review, correctionApproval: undefined }, release: file.release, renewal: file.renewal
       }))
     })), {
       headers: {

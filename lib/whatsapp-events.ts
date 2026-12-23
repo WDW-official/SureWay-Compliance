@@ -1,3 +1,4 @@
+import { whatsappChannels } from '@/lib/whatsapp-channels';
 import { supportQuery } from './agent-replies';
 import 'server-only';
 import type { Db, Document } from 'mongodb';
@@ -57,7 +58,8 @@ export async function recordEvents(database: Db, events: WhatsAppEvent[]) {
 }
 
 export async function mediaBytes(event: WhatsAppEvent, request = fetch) {
-  const { WHATSAPP_TOKEN: token, WHATSAPP_PHONE_NUMBER_ID: phoneId } = process.env;
+  const token = process.env.WHATSAPP_TOKEN;
+  const phoneId = whatsappChannels().messagingId;
   if (!token || !phoneId || !event.mediaId || !/^\d+$/.test(event.mediaId)) throw new Error('Media unavailable');
   const get = (url: string) => request(url, { headers: { Authorization: 'Bearer ' + token },
     redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(18000) });

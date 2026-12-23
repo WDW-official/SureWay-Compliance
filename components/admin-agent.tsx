@@ -1,6 +1,7 @@
 'use client';
 
-import { ValidatedTextarea } from '@/components/validated-field';
+import type { PeriodInput } from '@/lib/agent-report-period';
+import { ValidatedInput, ValidatedTextarea } from '@/components/validated-field';
 import Dropdown from '@/components/dropdown';
 
 import { Bot, CircleCheck, FileText, FlaskConical, FolderOpen, LoaderCircle, Radio, RefreshCw, SendHorizontal } from 'lucide-react';
@@ -15,7 +16,10 @@ type Result = {
 type DriveFile = { id: string; title: string; mimeType: string };
 type DriveResult = { folder: DriveFile; files: DriveFile[] };
 type LiveSource = 'retail' | 'drive' | 'both';
-type LiveResult = { answer: string; sources: string[]; proposal: { reference: string; token: string; description?: string } | null };
+type LiveResult = {
+  report?: { from: string; to: string; generatedAt: string } | null;
+  traceId?: string;
+  answer: string; sources: string[]; proposal: { reference: string; token: string; description?: string } | null };
 
 const examples = [
   'Summarise the sample retail orders from the last 7 days.',
@@ -34,7 +38,8 @@ export default function AdminAgent() {
   const [view, setView] = useState<'live' | 'sandbox'>('live');
   const [config, setConfig] = useState<{
     enabled: boolean; mode: 'hosted' | 'responses' | null; model: string | null;
-    automation?: { dispatch: boolean; reminders: boolean; replies: boolean };
+    automation?: { channels?: { conflict: boolean; messagingConfigured: boolean; webhookConfigured: boolean; voicePrepared: boolean };
+      dispatch: boolean; reminders: boolean; replies: boolean };
     liveQuestionAvailable: boolean; driveTestAvailable: boolean; driveTestSetupMessage: string | null;
   }>();
   const [question, setQuestion] = useState('');
@@ -46,6 +51,10 @@ export default function AdminAgent() {
   const [driveResult, setDriveResult] = useState<DriveResult>();
   const [driveError, setDriveError] = useState('');
   const [liveSource, setLiveSource] = useState<LiveSource>('retail');
+  const [period, setPeriod] = useState<PeriodInput['kind'] | 'auto'>('auto');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos' }).format(new Date());
   const [liveQuestion, setLiveQuestion] = useState('');
   const [liveResult, setLiveResult] = useState<LiveResult>();
   const [liveBusy, setLiveBusy] = useState(false);
@@ -99,7 +108,7 @@ export default function AdminAgent() {
     }
   }
 
-  async function runLiveAction(action: { action: 'ask'; source: LiveSource; question: string } | { action: 'confirm-review' | 'confirm-operation'; token: string }) {
+  async function runLiveAction(action: { action: 'ask'; source: LiveSource; question: string; period?: PeriodInput } | { action: 'confirm-review' | 'confirm-operation'; token: string }) {
     setLiveBusy(true);
     setLiveError('');
     setQueueNotice('');
@@ -144,13 +153,39 @@ export default function AdminAgent() {
           <h3 id="live-questions-title">Ask the live agent</h3>
           {config.liveQuestionAvailable ? <form className="agent-form" onSubmit={event => {
             event.preventDefault();
-            void runLiveAction({ action: 'ask', source: liveSource, question: liveQuestion });
+            const selected = liveSource === 'drive' || period === 'auto' ? undefined :
+              period === 'custom' ? { kind: period, from, to } : { kind: period };
+            void runLiveAction({ action: 'ask', source: liveSource, question: liveQuestion, period: selected });
           }}>
             <label className="agent-source-field">Data source<Dropdown value={liveSource} disabled={liveBusy} onValueChange={choice => { setLiveSource(choice as LiveSource); setLiveResult(undefined); }}>
               <option value="retail">Retail orders</option>
               <option value="drive" disabled={!config.driveTestAvailable}>Google Drive folder</option>
               <option value="both" disabled={!config.driveTestAvailable}>Retail orders and Google Drive</option>
             </Dropdown></label>
+            {liveSource !== 'drive' && <>
+              <label className="agent-source-field">Retail reporting period (Lagos)
+                <Dropdown value={period} disabled={liveBusy} onValueChange={value => {
+                  setPeriod(value as typeof period); setLiveResult(undefined); setLiveError('');
+                }}>
+                  <option value="auto">From question or last 30 days</option>
+                  <option value="today">Today</option>
+                  <option value="yesterday">Yesterday</option>
+                  <option value="last_7_days">Last 7 days</option>
+                  <option value="last_30_days">Last 30 days</option>
+                  <option value="custom">Custom dates</option>
+                </Dropdown>
+              </label>
+              {period === 'custom' && <>
+                <label className="agent-source-field">From
+                  <ValidatedInput type="date" required max={today} value={from} disabled={liveBusy}
+                    onChange={e => { setFrom(e.target.value); setLiveResult(undefined); }} />
+                </label>
+                <label className="agent-source-field">Through
+                  <ValidatedInput type="date" required min={from} max={today} value={to} disabled={liveBusy}
+                    onChange={e => { setTo(e.target.value); setLiveResult(undefined); }} />
+                </label>
+              </>}
+            </>}
             <label>Question or request<ValidatedTextarea value={liveQuestion} onChange={event => { setLiveQuestion(event.target.value); setLiveResult(undefined); }}
               maxLength={800} required disabled={liveBusy} placeholder="How many retail orders were placed in the last 7 days?" /></label>
             <div className="agent-form-footer">
@@ -166,6 +201,9 @@ export default function AdminAgent() {
         {queueNotice && <p className="agent-card agent-state agent-success" role="status"><CircleCheck size={16} aria-hidden="true" />{queueNotice}</p>}
         {liveResult && <article className="agent-card agent-answer" aria-live="polite">
           <h3>Agent response</h3>
+          {liveResult.report && <p><strong>{liveResult.report.from} – {liveResult.report.to}</strong> · Africa/Lagos<br />
+            Generated {new Date(liveResult.report.generatedAt).toLocaleString('en-NG', { timeZone: 'Africa/Lagos' })} WAT</p>}
+          {liveResult.traceId && <small>Trace · {liveResult.traceId}</small>}
           <p className="agent-answer-text">{liveResult.answer}</p>
           <div className="agent-answer-sources"><strong>Sources</strong><ul>{liveResult.sources.map(source => <li key={source}>{source}</li>)}</ul></div>
           {liveResult.proposal && <div className="agent-proposal">
@@ -183,6 +221,12 @@ export default function AdminAgent() {
       <section className="agent-card agent-drive" aria-labelledby="live-drive-title">
         {config.automation && <div className="agent-drive-result">
           <h3>WhatsApp automation</h3>
+          {config.automation.channels && <>
+            {config.automation.channels.conflict && <p role="alert">Messaging blocked. Assign different phone number IDs for messaging and voice.</p>}
+            <p>1 · Meta messaging <strong>{config.automation.channels.messagingConfigured ? 'Configured' : 'Setup incomplete'}</strong></p>
+            <p>Inbound webhook <strong>{config.automation.channels.webhookConfigured ? 'Configured' : 'Setup incomplete'}</strong></p>
+            <p>2 · ElevenLabs voice <strong>{config.automation.channels.voicePrepared ? 'IDs configured · calls disabled' : 'Not connected'}</strong></p>
+          </>}
           <p>Vendor dispatch <strong>{config.automation.dispatch ? 'On' : 'Off'}</strong></p>
           <p>Overdue reminders <strong>{config.automation.reminders ? 'On' : 'Off'}</strong></p>
           <p>Customer replies <strong>{config.automation.replies ? 'On' : 'Off'}</strong></p>

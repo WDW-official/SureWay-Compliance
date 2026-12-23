@@ -6,7 +6,7 @@ export type OrderDocument = StoredFile & {
   service?: string;
   uploadedBy?: string;
   uploadedAt?: Date;
-  review?: { id: string; state: 'approved' | 'rejected'; by: string; at: Date; note: string };
+  review?: { id: string; state: 'approved' | 'rejected'; by: string; at: Date; note: string; correctionApproval?: { scope: string; by: string; at: Date } };
   reviewHistory?: NonNullable<OrderDocument['review']>[];
   vendor?: { service: string; vendorId: string; vendorName: string; dispatchId: string; messageKey: string; digest: string; version: number; driveId: string };
   release?: { phone?: string; channel?: 'email' | 'whatsapp' | 'both'; email: string; by: string; at: Date };

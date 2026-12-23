@@ -51,7 +51,9 @@ The super-admin **AI Operations Centre** includes a sandbox for the Master Opera
 
 ### Phase 8 · Master Agent operations
 
-Open **Admin → AI Operations Centre → Live** as a super admin. Select **Retail orders** and include one order reference. The server supplies order facts, payment and refund records, service requirements, current service prices, eligible vendors, dispatch, archive, QA and delivery status. It limits the context to 30 candidate vendors, 60 recent delivery jobs and 20 failed attachment events per order. Without a reference the agent can summarise the last 30 Lagos calendar days, including outstanding corrections, pending archives, QA work, failed jobs and conversations needing staff review.
+Open **Admin → AI Operations Centre → Live** as a super admin. Select **Retail orders** and include one order reference. The server supplies order facts, payment and refund records, service requirements, current service prices, eligible vendors, dispatch, archive, QA and delivery status. It limits the context to 30 candidate vendors, 60 recent delivery jobs and 20 failed attachment events per order. For retail summaries choose today, yesterday, the last 7 or 30 Lagos calendar days, or an inclusive custom range. The selected dates take precedence over question text. Automatic mode recognises today, yesterday, seven or thirty days and ISO dates. It defaults to 30 days when no period is specified. The current day ends at report generation time. Use automatic mode for individual order lookups.
+
+Each live question emits a structured `agent_live_execution` event to server logs. Match the trace shown in the workspace to the trace ID on the hosted request. Report timestamps and exact bounds use UTC ISO strings alongside Lagos calendar dates. The event records agent ID, returned operation, duration, status and failure stage. A null operation means no validated value was available. Restrict log access to authorised operators and apply the deployment's retention policy.
 
 Examples using a placeholder reference
 

@@ -1,3 +1,4 @@
+import { whatsappChannels } from '@/lib/whatsapp-channels';
 import { vendorEnabled } from '@/lib/fulfilment';
 import { z } from 'zod';
 import { requireStaff } from '@/lib/staff';
@@ -22,10 +23,11 @@ export async function GET() {
     const drive = driveTestSetup();
     return Response.json({ enabled: !!config, mode: config?.mode ?? null, model: config?.mode === 'responses' ? config.model : null,
       automation: {
+        channels: whatsappChannels().status,
         dispatch: vendorEnabled(),
         reminders: vendorEnabled() && process.env.SUREWAY_AUTO_REMINDERS === 'true',
         replies: process.env.SUREWAY_WHATSAPP_REPLIES === 'true' && !!process.env.WHATSAPP_APP_SECRET &&
-          !!process.env.WHATSAPP_TEMPLATE_NAME && !!process.env.WHATSAPP_TOKEN && !!process.env.WHATSAPP_PHONE_NUMBER_ID
+          !!process.env.WHATSAPP_TEMPLATE_NAME && !!process.env.WHATSAPP_TOKEN && !!whatsappChannels().messagingId
       },
       liveQuestionAvailable: config?.mode === 'hosted', driveTestAvailable: !!drive.config, driveTestSetupMessage: drive.message }, { headers });
   } catch (error) {

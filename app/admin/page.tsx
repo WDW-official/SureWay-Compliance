@@ -35,6 +35,7 @@ type Row = {
   paymentVerified: boolean; documentsCreated: boolean;
 };
 type StaffDocument = {
+  correctionApproved?: boolean; correctionScope?: string | null;
   id: string; name: string; review?: { id: string; state: 'approved' | 'rejected'; note: string };
   service?: string;
   vendor?: { service: string; vendorName: string; version: number };
@@ -42,6 +43,8 @@ type StaffDocument = {
   renewal?: { documentType: string; state: RenewalState; expiryDate: string | null };
 };
 type Order = Row & Archive & {
+  reviewScope?: string;
+  financeReview?: { id: string; approval?: { id: string; reason: string; amountKobo: number; by: string } };
   channel?: string;
   paymentMode?: string;
   dispatch?: { automatic?: boolean; state: string; sentServices?: string[] };
@@ -339,6 +342,14 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       {file.release && <p className="admin-source">{file.renewal?.state === 'superseded' ? 'Superseded version' :
         file.renewal?.state === 'no-expiry' ? 'No expiry applies' : file.renewal?.expiryDate ? 'Verified expiry · ' + file.renewal.expiryDate : 'Expiry unverified'}</p>}
       {file.review?.note && <p className="admin-source">{file.review.note}</p>}
+      {file.vendor && file.review?.state === 'rejected' && <p className="admin-source">
+        {file.correctionApproved ? 'Vendor correction approved' : 'Vendor correction requires Victoria’s approval'}
+      </p>}
+      {!held && paid && file.correctionScope && !file.correctionApproved && <button type="button" className="admin-control" disabled={busy} onClick={() => {
+        if (window.confirm('Approve sending this review note to ' + file.vendor?.vendorName + '?')) {
+          void action('documents', { documentId: file.id, action: 'approve-correction', scope: file.correctionScope, confirmed: true });
+        }
+      }}>Approve vendor correction</button>}
       {!held && paid && !file.release && !(file.vendor && file.review?.state === 'rejected') && can('documents:review') && <form className="stacked-form" onSubmit={event => {
         event.preventDefault();
         const data = new FormData(event.currentTarget);
@@ -346,7 +357,7 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
       }}><label>Review decision<Dropdown name="decision"><option value="approve">Approve version</option><option value="reject">Request correction</option></Dropdown></label>
         {file.vendor && <>
           <label className="checkbox-label"><input type="checkbox" name="vehicleConfirmed" />I checked this version against the customer, plate, vehicle and requested service. Required for approval.</label>
-          <p>If you request a correction, the vendor will receive the review note. Keep it specific to this document.</p>
+          <p>If you request a correction, Victoria must approve the note before it goes to the vendor. Keep it specific to this document.</p>
         </>}
         <label>Review note<ValidatedInput name="note" required minLength={3} maxLength={500} /></label>
         <button className="button button-small" disabled={busy}>Save review</button>
@@ -398,19 +409,38 @@ function OrderDialog({ order, session, onClose, onChange }: { order: Order; sess
         <button className="button button-small" disabled={busy}>Save fulfilment update</button>
       </form>
     </section>}
-    {can('refunds') && paid && <section className="admin-file"><h3>Exceptional refund</h3>
+    {(can('refunds') || can('orders:approve')) && (paid || held) && <section className="admin-file">
+      <h3>Cancellation and refund review</h3>
       {order.refund ? <><p>{refundLabels[order.refund.status]} · {money(order.refund.amountKobo / 100, true)}</p>
-        {order.refund.status !== 'processed' && <button className="text-link" type="button" disabled={busy} onClick={() => action('refund', { action: 'refresh' })}>Check status with Paystack</button>}</>
-        : <form className="stacked-form" onSubmit={event => {
-          event.preventDefault();
-          const data = new FormData(event.currentTarget);
-          if (window.confirm('Submit this exceptional refund to Paystack?')) {
-            void action('refund', { action: 'refund', reason: data.get('reason'), amountKobo: Math.round(Number(data.get('amount')) * 100) });
-          }
-        }}><label>Refund amount (₦)<ValidatedInput name="amount" type="number" min="0.01" max={order.total} step="0.01" defaultValue={order.total} required /></label>
-          <label>Reason<ValidatedTextarea name="reason" required minLength={10} maxLength={250} /></label>
-          <button className="button button-small" disabled={busy}>Submit refund to Paystack</button>
-        </form>}
+        {can('refunds') && order.refund.status !== 'processed' && <button className="text-link" type="button" disabled={busy}
+          onClick={() => action('refund', { action: 'refresh' })}>Check status with Paystack</button>}</>
+        : <>
+          {order.reviewScope ? <button className="admin-control" type="button" disabled={busy} onClick={() => {
+            if (window.confirm('Record your review of the evidence and work completed? This invalidates any pending refund approval.'))
+              void action('refund', { action:'review', scope:order.reviewScope, confirmed:true });
+          }}>{order.financeReview ? 'Restart review' : 'Record Victoria’s review'}</button>
+            : !order.financeReview && <p>Awaiting Victoria’s review</p>}
+          {order.financeReview && <p>Review recorded</p>}
+          {paid && order.financeReview && !order.financeReview.approval && !order.reviewScope && can('orders:approve') &&
+            <form className="stacked-form" onSubmit={event => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              if (window.confirm('Approve this exact amount for independent Finance verification?'))
+                void action('refund', { action:'approve', reviewId:order.financeReview?.id, reason:data.get('reason'),
+                  amountKobo:Math.round(Number(data.get('amount')) * 100) });
+            }}><label>Refund amount (₦)<ValidatedInput name="amount" type="number" min="0.01" max={order.total} step="0.01" required /></label>
+              <label>Reason<ValidatedTextarea name="reason" required minLength={10} maxLength={250} /></label>
+              <button className="button button-small" disabled={busy}>Approve refund amount</button>
+            </form>}
+          {order.financeReview?.approval && <>
+            <p>Approved amount {money(order.financeReview.approval.amountKobo / 100, true)} · {order.financeReview.approval.reason}</p>
+            {can('refunds') && !order.reviewScope && order.financeReview.approval.by !== session.id &&
+              <button className="button button-small" disabled={busy} type="button" onClick={() => {
+                if (window.confirm('Have you independently verified the transaction and approved amount for submission to Paystack?'))
+                  void action('refund', { action:'refund', approvalId:order.financeReview?.approval?.id, confirmed:true });
+              }}>Submit verified refund to Paystack</button>}
+          </>}
+        </>}
     </section>}
     {previewIndex !== null && previewFiles[previewIndex] && <AdminDocumentPreview reference={order.reference} files={previewFiles} initialFile={previewIndex}
       canDownload={can('documents:download')} onClose={() => setPreviewIndex(null)} />}
